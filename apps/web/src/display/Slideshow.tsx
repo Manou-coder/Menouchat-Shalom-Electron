@@ -89,7 +89,9 @@ export function Slideshow({ pages, intervalSec }: SlideshowProps) {
   const heldKey = beneath === undefined || beneath.fadingOut ? undefined : beneath.page.key;
 
   return (
-    <div className="relative size-full">
+    // `isolate` keeps the layers' z-index inside the slideshow: without it the pictures rise
+    // above what a layout draws over the slideshow, such as blue-gold's picture frame.
+    <div className="relative isolate size-full">
       {layers.map((item) => {
         const isTop = item.key === top?.key;
         const isBeneath = item.key === beneath?.page.key;

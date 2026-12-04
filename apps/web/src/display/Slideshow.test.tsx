@@ -65,6 +65,14 @@ describe('Slideshow', () => {
     expect(first.style.opacity).toBe('1');
   });
 
+  it('keeps its layers below what the layout draws over it, such as a picture frame', () => {
+    render(<Slideshow pages={pages} intervalSec={10} />);
+    loadAll();
+    expect(image('/slides/a/page-1.jpg').style.zIndex).toBe('2');
+    // The pictures' z-index must stay inside the slideshow's own stacking context.
+    expect(image('/slides/a/page-1.jpg').parentElement?.classList.contains('isolate')).toBe(true);
+  });
+
   it('shows every page in turn, one interval each, then starts again', () => {
     render(<Slideshow pages={pages} intervalSec={10} />);
     loadAll();
