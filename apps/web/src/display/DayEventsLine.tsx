@@ -2,8 +2,19 @@ import { strings, type DayEventSnapshot } from '@menouchat/shared';
 
 import { useFitFontSize } from './use-fit-font-size.ts';
 
+const words = strings.display.events;
+
 export function dayEventText(event: DayEventSnapshot): string {
-  return event.kind === 'omer' ? strings.display.events.omerTonight(event.dayText) : event.text;
+  switch (event.kind) {
+    case 'omer':
+      return words.omerTonight(event.dayText);
+    case 'chanukah':
+      return event.lighting
+        ? words.chanukahCandle(event.dayText)
+        : words.chanukahLastDay(event.dayText);
+    default:
+      return event.text;
+  }
 }
 
 /**

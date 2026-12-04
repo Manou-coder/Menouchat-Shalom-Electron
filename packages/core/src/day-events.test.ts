@@ -19,8 +19,25 @@ describe('computeDayEvents', () => {
     // Hebcal also lists Chag HaBanot that day, which the synagogue does not mark.
     expect(on(2026, 12, 10)).toEqual([
       { kind: 'roshChodesh', text: 'ראש חודש טבת' },
-      { kind: 'chanukah', text: 'חנוכה: ז׳ נרות' },
+      { kind: 'chanukah', day: 7, dayText: 'ז׳', lighting: true },
     ]);
+  });
+
+  it('gives the Chanukah candle of each evening, then the eighth day, when none is lit', () => {
+    // 24 Kislev 5787: the first candle is lit that evening.
+    expect(on(2026, 12, 4)).toContainEqual({
+      kind: 'chanukah',
+      day: 1,
+      dayText: 'א׳',
+      lighting: true,
+    });
+    // 2 Tevet: the eighth day.
+    expect(on(2026, 12, 12)).toContainEqual({
+      kind: 'chanukah',
+      day: 8,
+      dayText: 'ח׳',
+      lighting: false,
+    });
   });
 
   it('announces the month on Shabbat Mevarchim', () => {

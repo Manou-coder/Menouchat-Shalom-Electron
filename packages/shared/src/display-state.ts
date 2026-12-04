@@ -18,7 +18,13 @@ const nullableZman = zmanSchema.nullable();
 export const dayEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('roshChodesh'), text: z.string() }),
   z.object({ kind: z.literal('holiday'), text: z.string() }),
-  z.object({ kind: z.literal('chanukah'), text: z.string() }),
+  /** The candle lit this evening, or the eighth day, when none is lit. */
+  z.object({
+    kind: z.literal('chanukah'),
+    day: z.number().int().min(1).max(8),
+    dayText: z.string(),
+    lighting: z.boolean(),
+  }),
   /** Tonight's count, after nightfall. */
   z.object({ kind: z.literal('omer'), day: z.number().int().min(1).max(49), dayText: z.string() }),
 ]);

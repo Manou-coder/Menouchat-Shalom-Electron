@@ -57,7 +57,7 @@ describe('buildDisplayState', () => {
     const roshChodeshNoon = Date.UTC(2026, 11, 10, 10);
     const all = buildDisplayState(inputs(), 'main', roshChodeshNoon).events;
     expect(all).toContainEqual({ kind: 'roshChodesh', text: 'ראש חודש טבת' });
-    expect(all).toContainEqual({ kind: 'chanukah', text: 'חנוכה: ז׳ נרות' });
+    expect(all).toContainEqual({ kind: 'chanukah', day: 7, dayText: 'ז׳', lighting: true });
 
     const settings = createDefaultSettings();
     settings.events.chanukah = false;

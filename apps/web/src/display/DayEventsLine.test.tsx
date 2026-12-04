@@ -31,6 +31,15 @@ describe('DayEventsLine', () => {
     );
   });
 
+  it('words Chanukah with the candle first, and the eighth day without candles', () => {
+    expect(dayEventText({ kind: 'chanukah', day: 1, dayText: 'א׳', lighting: true })).toBe(
+      'נר א׳ של חנוכה',
+    );
+    expect(dayEventText({ kind: 'chanukah', day: 8, dayText: 'ח׳', lighting: false })).toBe(
+      'יום ח׳ של חנוכה',
+    );
+  });
+
   it('renders nothing on a day without events', () => {
     const { container } = render(
       <DayEventsLine events={[]} size={24} maxWidth={600} className="" />,

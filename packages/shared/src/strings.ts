@@ -199,6 +199,8 @@ export const strings = {
     },
     events: {
       omerTonight: (dayText: string) => `ספירת העומר הלילה: ${dayText} לעומר`,
+      chanukahCandle: (dayText: string) => `נר ${dayText} של חנוכה`,
+      chanukahLastDay: (dayText: string) => `יום ${dayText} של חנוכה`,
     },
     dafYomi: 'דף היומי',
     amudYomi: 'עמוד היומי',
