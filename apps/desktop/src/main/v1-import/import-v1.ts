@@ -105,7 +105,8 @@ export async function importV1IfNeeded(
     ),
   });
 
-  const times = (prayers: readonly Prayer[]) => prayers.map((prayer) => prayer.time).join(' ');
+  const times = (prayers: readonly Prayer[]) =>
+    prayers.flatMap((prayer) => (prayer.kind === 'fixed' ? [prayer.time] : [])).join(' ');
   const report = [
     `${now().toISOString()} Imported Menouchat Chalom v1 data from ${userData}`,
     `schedule: weekday ${times(conversion.schedule.weekday)}, shabbat ${times(conversion.schedule.shabbat)}`,

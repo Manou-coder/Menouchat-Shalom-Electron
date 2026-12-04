@@ -26,7 +26,8 @@ function v1(overrides: Partial<V1Data> = {}): V1Data {
   };
 }
 
-const times = (prayers: readonly Prayer[]) => prayers.map((prayer) => prayer.time);
+const times = (prayers: readonly Prayer[]) =>
+  prayers.flatMap((prayer) => (prayer.kind === 'fixed' ? [prayer.time] : []));
 
 describe('convertV1Data', () => {
   it('maps the times, the interval and the slides as plan §5 says', () => {
@@ -56,10 +57,12 @@ describe('convertV1Data', () => {
       }),
     );
     expect(times(result.schedule.weekday)).toEqual(['06:20', '17:50', '20:10']);
-    expect(result.schedule.shabbat[0]).toEqual({
+    expect(result.schedule.shabbat[1]).toEqual({
+      kind: 'fixed',
       id: 'shabbat-shir-hashirim',
       name: 'שיר השירים',
       time: '19:10',
+      color: 'default',
     });
     expect(result.notes.filter((note) => note.includes('is not a time'))).toHaveLength(7);
   });

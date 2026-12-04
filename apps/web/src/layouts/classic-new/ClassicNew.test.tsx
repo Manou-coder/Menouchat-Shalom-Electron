@@ -17,6 +17,7 @@ const state: DisplayState = {
   date: { year: 2026, month: 11, day: 27 },
   validUntil: 0,
   schedule: {
+    titles: createDefaultSchedule().titles,
     weekday: createDefaultSchedule().weekday,
     shabbat: createDefaultSchedule().shabbat,
   },
@@ -74,14 +75,34 @@ describe('classic-new layout', () => {
 
   it('lists every prayer the admin entered, in order, however many', () => {
     const many = Array.from({ length: 6 }, (_, index) => ({
+      kind: 'fixed' as const,
+      color: 'default' as const,
       id: `p${String(index)}`,
       name: `תפילה ${String(index + 1)}`,
       time: `1${String(index)}:00`,
     }));
-    renderLayout({}, { weekday: many, shabbat: many.slice(0, 2) });
+    renderLayout({}, { ...state.schedule, weekday: many, shabbat: many.slice(0, 2) });
     for (const prayer of many) {
       expect(screen.getAllByText(prayer.name).length).toBeGreaterThan(0);
     }
+  });
+
+  it('shows the titles and the rows as the admin set them, computed times included', () => {
+    const [candleLighting, ...rest] = state.schedule.shabbat;
+    if (candleLighting === undefined) throw new Error('Expected candle lighting first');
+    renderLayout(
+      {},
+      {
+        ...state.schedule,
+        titles: { weekday: 'חול המועד', shabbat: 'יום טוב' },
+        shabbat: [...rest, { ...candleLighting, name: 'הדלקה', color: 'gold' }],
+      },
+    );
+    expect(screen.getByText('חול המועד')).toBeTruthy();
+    expect(screen.getByText('יום טוב')).toBeTruthy();
+    const row = screen.getByText('הדלקה').closest('div');
+    expect(row?.textContent).toBe('הדלקה16:00');
+    expect(row?.style.color).toBe('rgb(138, 101, 18)');
   });
 
   it('applies its options and falls back to the defaults when they are invalid', () => {

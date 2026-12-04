@@ -1,7 +1,8 @@
-import { strings, type Prayer, type ZmanSnapshot } from '@menouchat/shared';
+import { strings, type ZmanSnapshot } from '@menouchat/shared';
 
 import logo from '../../assets/logo-full.png';
 import { DayEventsLine } from '../../display/DayEventsLine.tsx';
+import { prayerLines, type PrayerLine } from '../../display/prayer-rows.ts';
 import { Slideshow } from '../../display/Slideshow.tsx';
 import { useFitFontSize } from '../../display/use-fit-font-size.ts';
 import { useFitScale } from '../../display/use-fit-scale.ts';
@@ -51,12 +52,6 @@ const DIVIDER_WIDTH = 28;
 /** The least space between a name and its time. */
 const NAME_GAP = 26;
 
-interface Row {
-  key: string;
-  name: string;
-  time: string;
-}
-
 function Name({ text, size, maxWidth }: { text: string; size: number; maxWidth: number }) {
   const { ref, fontSize } = useFitFontSize<HTMLSpanElement>(text, size, maxWidth);
   return (
@@ -75,7 +70,7 @@ function Column({
   width,
 }: {
   title: string;
-  rows: Row[];
+  rows: PrayerLine[];
   step: number;
   fontSize: number;
   width: number;
@@ -93,7 +88,7 @@ function Column({
         <div
           key={row.key}
           className="classic-new-frame-text flex items-center justify-between"
-          style={{ height: step, fontSize }}
+          style={{ height: step, fontSize, color: row.color }}
         >
           <Name text={row.name} size={fontSize} maxWidth={nameMaxWidth} />
           <span dir="ltr">{row.time}</span>
@@ -102,8 +97,6 @@ function Column({
     </div>
   );
 }
-
-const toRow = (prayer: Prayer): Row => ({ key: prayer.id, name: prayer.name, time: prayer.time });
 
 function PanelEntry({
   placement,
@@ -137,12 +130,8 @@ export function ClassicNew({ state, options }: LayoutProps<ClassicNewOptions>) {
   const scale = useFitScale(SURFACE.width, SURFACE.height);
   const { schedule, dailyZmanim, shabbat, calendar } = state;
 
-  const weekday = schedule.weekday.map(toRow);
-  // The entered Shabbat prayers, then Arvit at the end of Shabbat.
-  const shabbatRows = [
-    ...schedule.shabbat.map(toRow),
-    { key: 'arvit', name: labels.shabbat.arvit, time: timeOf(shabbat.motzeiShabbatArvit) },
-  ];
+  const weekday = prayerLines(schedule.weekday, shabbat);
+  const shabbatRows = prayerLines(schedule.shabbat, shabbat);
   const rowCount = Math.max(weekday.length, shabbatRows.length, 1);
   const rowsHeight =
     FRAME.height - 2 * MOULDING - FRAME_PADDING.top - FRAME_PADDING.bottom - TITLE_HEIGHT;
@@ -183,7 +172,7 @@ export function ClassicNew({ state, options }: LayoutProps<ClassicNewOptions>) {
             }}
           >
             <Column
-              title={labels.weekdayTitle}
+              title={schedule.titles.weekday}
               rows={weekday}
               step={step}
               fontSize={fontSize}
@@ -200,7 +189,7 @@ export function ClassicNew({ state, options }: LayoutProps<ClassicNewOptions>) {
               }}
             />
             <Column
-              title={labels.shabbatTitle}
+              title={schedule.titles.shabbat}
               rows={shabbatRows}
               step={step}
               fontSize={fontSize}
@@ -218,11 +207,6 @@ export function ClassicNew({ state, options }: LayoutProps<ClassicNewOptions>) {
           />
         )}
         <PanelEntry placement={leftPanel.parasha} label={labels.parasha} value={calendar.parasha} />
-        <PanelEntry
-          placement={leftPanel.candleLighting}
-          label={labels.candleLighting}
-          value={timeOf(shabbat.candleLighting)}
-        />
         <PanelEntry
           placement={leftPanel.rabbeinuTam}
           label={labels.rabbeinuTam}

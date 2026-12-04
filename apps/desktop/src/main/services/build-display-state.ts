@@ -47,7 +47,11 @@ export function buildDisplayState(
     timeZoneId: location.timeZoneId,
     date,
     validUntil: startOfNextCivilDate(date, location),
-    schedule: { weekday: inputs.schedule.weekday, shabbat: inputs.schedule.shabbat },
+    schedule: {
+      titles: inputs.schedule.titles,
+      weekday: inputs.schedule.weekday,
+      shabbat: inputs.schedule.shabbat,
+    },
     dailyZmanim: day.dailyZmanim,
     shabbat: {
       candleLighting: day.shabbat.candleLighting,

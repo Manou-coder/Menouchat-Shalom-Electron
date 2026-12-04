@@ -53,7 +53,7 @@ describe('display state service', () => {
 
     inputs.schedule = {
       ...inputs.schedule,
-      weekday: [{ id: 'early', name: 'שחרית', time: '06:45' }],
+      weekday: [{ kind: 'fixed', id: 'early', name: 'שחרית', time: '06:45', color: 'default' }],
     };
     const next = states.next();
     changes.notify();

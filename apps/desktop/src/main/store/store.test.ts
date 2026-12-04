@@ -34,7 +34,13 @@ describe('store', () => {
   it('keeps each document in its own file', async () => {
     const store = createStore(dataDirectory, { info: vi.fn(), warn: vi.fn() });
     const schedule = createDefaultSchedule();
-    schedule.weekday.push({ id: 'weekday-late', name: 'ערבית ב׳', time: '22:00' });
+    schedule.weekday.push({
+      kind: 'fixed',
+      id: 'weekday-late',
+      name: 'ערבית ב׳',
+      time: '22:00',
+      color: 'default',
+    });
     await store.schedule.write(schedule);
     await store.slides.write(createDefaultSlides());
     await expect(store.schedule.read()).resolves.toEqual(schedule);

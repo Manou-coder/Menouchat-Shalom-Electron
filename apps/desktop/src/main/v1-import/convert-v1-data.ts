@@ -1,4 +1,11 @@
-import { SCHEDULE_SCHEMA_VERSION, strings, V1_PRAYERS, type Schedule } from '@menouchat/shared';
+import {
+  createComputedRows,
+  createDefaultTitles,
+  SCHEDULE_SCHEMA_VERSION,
+  strings,
+  V1_PRAYERS,
+  type Schedule,
+} from '@menouchat/shared';
 
 import { V1_SLOTS, type V1Data, type V1Slot } from './read-v1-data.ts';
 
@@ -76,12 +83,20 @@ export function convertV1Data(v1: V1Data): V1Conversion {
   const group = (key: 'weekday' | 'shabbat') =>
     V1_PRAYERS[key].map(({ id, name, time: fallback }, index) => {
       const [field, value] = v1Times[key][index] ?? [id, undefined];
-      return { id, name, time: time(value, fallback, field) };
+      return {
+        kind: 'fixed' as const,
+        id,
+        name,
+        time: time(value, fallback, field),
+        color: 'default' as const,
+      };
     });
+  const computed = createComputedRows();
   const schedule: Schedule = {
     schemaVersion: SCHEDULE_SCHEMA_VERSION,
+    titles: createDefaultTitles(),
     weekday: group('weekday'),
-    shabbat: group('shabbat'),
+    shabbat: [computed.first, ...group('shabbat'), computed.last],
   };
 
   const rawInterval = v1.checkbox?.secInterval;

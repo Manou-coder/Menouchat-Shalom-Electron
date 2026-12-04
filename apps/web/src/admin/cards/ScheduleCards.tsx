@@ -20,23 +20,31 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Plus, Trash2 } from 'lucide-react';
 
 import {
+  createDefaultTitles,
+  MAX_GROUP_TITLE_LENGTH,
   MAX_PRAYER_NAME_LENGTH,
   MAX_PRAYERS_PER_GROUP,
+  PRAYER_COLORS,
   strings,
+  type FixedPrayer,
   type Prayer,
+  type PrayerColor,
   type ScheduleInput,
 } from '@menouchat/shared';
 
 import { useApiClient } from '../../api/api-client.ts';
 import { Button } from '../../components/Button.tsx';
+import { PRAYER_COLOR_VALUES } from '../../display/prayer-colors.ts';
 import { FormCard } from '../ui/Card.tsx';
-import { inputClassFor } from '../ui/fields.tsx';
+import { inputClassFor, TextInput } from '../ui/fields.tsx';
 import { useAction } from '../use-action.ts';
 import { useDraft } from '../use-draft.ts';
 
 const labels = strings.admin.prayers;
 
-type Group = keyof ScheduleInput;
+type Group = keyof ScheduleInput['titles'];
+
+const isFixed = (prayer: Prayer): prayer is FixedPrayer => prayer.kind === 'fixed';
 
 /**
  * Made in the browser, where `crypto.randomUUID` may be missing (a phone on plain http);
@@ -97,30 +105,60 @@ function PrayerRow({
           onChange={(event) => {
             onChange({ ...prayer, name: event.target.value });
           }}
-          className={`${inputClassFor(saved?.name !== prayer.name)} min-w-40 flex-[2_1_10rem]`}
+          // The name in its colour, as the screens will show it.
+          style={{ color: PRAYER_COLOR_VALUES[prayer.color] }}
+          className={`${inputClassFor(saved?.name !== prayer.name)} min-w-40 flex-[2_1_10rem] font-medium`}
         />
-        <input
-          type="time"
-          required
-          dir="ltr"
-          aria-label={`${labels.time} – ${shownName}`}
-          value={prayer.time}
-          onChange={(event) => {
-            onChange({ ...prayer, time: event.target.value });
-          }}
-          className={`${inputClassFor(saved?.time !== prayer.time)} flex-[1_1_7rem] text-xl font-medium tabular-nums`}
-        />
+        {/* The time and the colour stay side by side, under the name on a phone. */}
+        <div className="flex min-w-0 flex-[1_1_13rem] gap-2">
+          {prayer.kind === 'fixed' ? (
+            <input
+              type="time"
+              required
+              dir="ltr"
+              aria-label={`${labels.time} – ${shownName}`}
+              value={prayer.time}
+              onChange={(event) => {
+                onChange({ ...prayer, time: event.target.value });
+              }}
+              className={`${inputClassFor(saved?.kind === 'fixed' && saved.time !== prayer.time)} min-w-0 flex-1 text-xl font-medium tabular-nums`}
+            />
+          ) : (
+            <span className="flex min-h-11 min-w-0 flex-1 items-center px-3 text-sm whitespace-nowrap text-text-muted">
+              {labels.computedTime[prayer.kind]}
+            </span>
+          )}
+          <select
+            aria-label={labels.colorOf(shownName)}
+            value={prayer.color}
+            onChange={(event) => {
+              onChange({ ...prayer, color: event.target.value as PrayerColor });
+            }}
+            className={`${inputClassFor(saved?.color !== prayer.color)} w-24! shrink-0`}
+          >
+            {PRAYER_COLORS.map((color) => (
+              <option key={color} value={color}>
+                {labels.colors[color]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
-      <Button variant="icon" aria-label={labels.remove(shownName)} onPress={onRemove}>
-        <Trash2 aria-hidden className="mx-auto size-5" />
-      </Button>
+      {prayer.kind === 'fixed' ? (
+        <Button variant="icon" aria-label={labels.remove(shownName)} onPress={onRemove}>
+          <Trash2 aria-hidden className="mx-auto size-5" />
+        </Button>
+      ) : (
+        // The computed rows stay on the screen; the gap keeps the columns aligned.
+        <span aria-hidden className="size-11 shrink-0" />
+      )}
     </li>
   );
 }
 
 /**
- * One group's prayers: rename, retime, add, remove, and drag to reorder (by touch, mouse
- * or keyboard). The screen shows them in this order.
+ * One group's title and prayers: rename, retime, recolour, add, remove, and drag to reorder
+ * (by touch, mouse or keyboard). The screen shows them in this order.
  */
 function PrayerListCard({
   group,
@@ -134,11 +172,29 @@ function PrayerListCard({
   schedule: ScheduleInput;
 }) {
   const api = useApiClient();
-  const saved = schedule[group];
-  const { draft, setDraft, dirty } = useDraft(saved);
+  const saved: readonly Prayer[] = schedule[group];
+  const {
+    draft: { title: screenTitle, prayers: draft },
+    setDraft: setGroupDraft,
+    dirty,
+  } = useDraft({ title: schedule.titles[group], prayers: saved });
+  const setDraft = (prayers: readonly Prayer[]) => {
+    setGroupDraft({ title: screenTitle, prayers });
+  };
+  const setTitle = (next: string) => {
+    setGroupDraft({ title: next, prayers: draft });
+  };
   // Only this card's group is sent with the other group as saved, so that two cards
   // edited at once never undo each other.
-  const save = useAction(() => api.admin.updateSchedule.mutate({ ...schedule, [group]: draft }));
+  const save = useAction(() => {
+    const titles = { ...schedule.titles, [group]: screenTitle };
+    return api.admin.updateSchedule.mutate(
+      group === 'weekday'
+        ? { ...schedule, titles, weekday: draft.filter(isFixed) }
+        : { ...schedule, titles, shabbat: [...draft] },
+    );
+  });
+  const defaultTitle = createDefaultTitles()[group];
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -163,10 +219,10 @@ function PrayerListCard({
     if (over === null || active.id === over.id) {
       return;
     }
-    setDraft(arrayMove(draft, positionOf(active.id) - 1, positionOf(over.id) - 1));
+    setDraft(arrayMove([...draft], positionOf(active.id) - 1, positionOf(over.id) - 1));
   }
 
-  const full = draft.length >= MAX_PRAYERS_PER_GROUP;
+  const full = draft.filter(isFixed).length >= MAX_PRAYERS_PER_GROUP;
 
   return (
     <FormCard
@@ -177,6 +233,27 @@ function PrayerListCard({
       error={save.error}
       onSave={() => void save.run()}
     >
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-40 flex-1">
+          <TextInput
+            label={labels.screenTitle}
+            required
+            maxLength={MAX_GROUP_TITLE_LENGTH}
+            value={screenTitle}
+            onChange={setTitle}
+          />
+        </div>
+        {screenTitle !== defaultTitle && (
+          <Button
+            variant="secondary"
+            onPress={() => {
+              setTitle(defaultTitle);
+            }}
+          >
+            {labels.resetTitle}
+          </Button>
+        )}
+      </div>
       {hint !== undefined && <p className="text-sm text-text-muted">{hint}</p>}
       {draft.length === 0 ? (
         <p className="text-text-muted">{labels.empty}</p>
@@ -217,7 +294,16 @@ function PrayerListCard({
           variant="secondary"
           isDisabled={full}
           onPress={() => {
-            setDraft([...draft, { id: newPrayerId(), name: '', time: '' }]);
+            const prayer: FixedPrayer = {
+              kind: 'fixed',
+              id: newPrayerId(),
+              name: '',
+              time: '',
+              color: 'default',
+            };
+            // In the Shabbat list, before Arvit at the end of Shabbat when it is last.
+            const end = draft.at(-1)?.kind === 'motzashArvit' ? draft.length - 1 : draft.length;
+            setDraft(draft.toSpliced(end, 0, prayer));
           }}
         >
           <span className="flex items-center gap-2">

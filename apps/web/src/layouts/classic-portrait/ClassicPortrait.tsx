@@ -1,6 +1,7 @@
 import { strings, type ZmanSnapshot } from '@menouchat/shared';
 
 import { DayEventsLine } from '../../display/DayEventsLine.tsx';
+import { prayerLines } from '../../display/prayer-rows.ts';
 import { Slideshow } from '../../display/Slideshow.tsx';
 import { useFitFontSize } from '../../display/use-fit-font-size.ts';
 import { useFitScale } from '../../display/use-fit-scale.ts';
@@ -61,7 +62,17 @@ function Entry({
 }
 
 /** A row of a parchment frame: dark bold text, the label shrunk if it is too long. */
-function FrameEntry({ row, label, value }: { row: FrameRow; label: string; value: string }) {
+function FrameEntry({
+  row,
+  label,
+  value,
+  color,
+}: {
+  row: FrameRow;
+  label: string;
+  value: string;
+  color: string | undefined;
+}) {
   const { ref, fontSize } = useFitFontSize<HTMLDivElement>(label, row.fontSize, row.labelMaxWidth);
   return (
     <>
@@ -74,6 +85,7 @@ function FrameEntry({ row, label, value }: { row: FrameRow; label: string; value
           fontSize,
           // A shrunk label stays centred on its row.
           lineHeight: `${String(row.fontSize * 1.5)}px`,
+          color,
         }}
       >
         {label}
@@ -86,6 +98,7 @@ function FrameEntry({ row, label, value }: { row: FrameRow; label: string; value
           left: row.valueLeft,
           fontSize: row.fontSize,
           lineHeight: `${String(row.fontSize * 1.5)}px`,
+          color,
         }}
       >
         {value}
@@ -101,9 +114,11 @@ function FrameEntry({ row, label, value }: { row: FrameRow; label: string; value
 export function ClassicPortrait({ state, options }: LayoutProps<ClassicPortraitOptions>) {
   const scale = useFitScale(SURFACE.width, SURFACE.height);
   const { schedule, dailyZmanim, shabbat, calendar } = state;
-  const weekdayRows = frameRows(weekdayFrame, schedule.weekday.length);
-  // The entered Shabbat prayers, then Arvit at the end of Shabbat.
-  const shabbatRows = frameRows(shabbatFrame, schedule.shabbat.length + 1);
+  // The frames' titles are part of the background, so the admin's titles do not show here.
+  const weekday = prayerLines(schedule.weekday, shabbat);
+  const shabbatLines = prayerLines(schedule.shabbat, shabbat);
+  const weekdayRows = frameRows(weekdayFrame, weekday.length);
+  const shabbatRows = frameRows(shabbatFrame, shabbatLines.length);
 
   return (
     <div className="flex h-dvh w-dvw items-center justify-center overflow-hidden bg-black">
@@ -118,25 +133,32 @@ export function ClassicPortrait({ state, options }: LayoutProps<ClassicPortraitO
         }}
       >
         {weekdayRows.map((row, index) => {
-          const prayer = schedule.weekday[index];
+          const line = weekday[index];
           return (
-            prayer !== undefined && (
-              <FrameEntry key={prayer.id} row={row} label={prayer.name} value={prayer.time} />
+            line !== undefined && (
+              <FrameEntry
+                key={line.key}
+                row={row}
+                label={line.name}
+                value={line.time}
+                color={line.color}
+              />
             )
           );
         })}
 
         {shabbatRows.map((row, index) => {
-          const prayer = schedule.shabbat[index];
-          return prayer === undefined ? (
-            <FrameEntry
-              key="arvit"
-              row={row}
-              label={labels.shabbat.arvit}
-              value={timeOf(shabbat.motzeiShabbatArvit)}
-            />
-          ) : (
-            <FrameEntry key={prayer.id} row={row} label={prayer.name} value={prayer.time} />
+          const line = shabbatLines[index];
+          return (
+            line !== undefined && (
+              <FrameEntry
+                key={line.key}
+                row={row}
+                label={line.name}
+                value={line.time}
+                color={line.color}
+              />
+            )
           );
         })}
 
@@ -144,11 +166,6 @@ export function ClassicPortrait({ state, options }: LayoutProps<ClassicPortraitO
           <Entry placement={leftPanel.dafYomi} label={labels.dafYomi} value={calendar.dafYomi} />
         )}
         <Entry placement={leftPanel.parasha} label={labels.parasha} value={calendar.parasha} />
-        <Entry
-          placement={leftPanel.candleLighting}
-          label={labels.candleLighting}
-          value={timeOf(shabbat.candleLighting)}
-        />
         <Entry
           placement={leftPanel.rabbeinuTam}
           label={labels.rabbeinuTam}

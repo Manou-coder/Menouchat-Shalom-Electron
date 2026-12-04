@@ -111,10 +111,19 @@ describe('admin access', () => {
     const { schedule } = await phone.admin.state.query();
     await phone.admin.updateSchedule.mutate({
       ...schedule,
-      weekday: [...schedule.weekday, { id: 'late', name: 'ערבית ב׳', time: '20:30' }],
+      weekday: [
+        ...schedule.weekday,
+        { kind: 'fixed', id: 'late', name: 'ערבית ב׳', time: '20:30', color: 'default' },
+      ],
     });
     const { schedule: saved } = await local().admin.state.query();
-    expect(saved.weekday.at(-1)).toEqual({ id: 'late', name: 'ערבית ב׳', time: '20:30' });
+    expect(saved.weekday.at(-1)).toEqual({
+      kind: 'fixed',
+      id: 'late',
+      name: 'ערבית ב׳',
+      time: '20:30',
+      color: 'default',
+    });
   });
 
   it('shows the full address to type on a phone', async () => {
@@ -170,27 +179,42 @@ describe('editing', () => {
     expect(display.schedule.weekday).toEqual(weekday);
   });
 
+  const fixed = (id: string, name: string, time: string) =>
+    ({ kind: 'fixed', id, name, time, color: 'default' }) as const;
+
   it.each([
-    ['an empty name', [{ id: 'a', name: '  ', time: '07:00' }]],
-    [
-      'a repeated id',
-      [
-        { id: 'a', name: 'שחרית', time: '07:00' },
-        { id: 'a', name: 'מנחה', time: '13:00' },
-      ],
-    ],
+    ['an empty name', [fixed('a', '  ', '07:00')]],
+    ['a repeated id', [fixed('a', 'שחרית', '07:00'), fixed('a', 'מנחה', '13:00')]],
     [
       'too many prayers',
-      Array.from({ length: 7 }, (_, index) => ({
-        id: `p${String(index)}`,
-        name: 'תפילה',
-        time: '07:00',
-      })),
+      Array.from({ length: 7 }, (_, index) => fixed(`p${String(index)}`, 'תפילה', '07:00')),
     ],
   ])('rejects %s', async (_case, weekday) => {
     const { schedule } = await local().admin.state.query();
     await expect(
       errorCode(local().admin.updateSchedule.mutate({ ...schedule, weekday })),
+    ).resolves.toBe('BAD_REQUEST');
+  });
+
+  it('saves the titles, and the computed Shabbat rows renamed, recoloured and moved', async () => {
+    const { schedule } = await local().admin.state.query();
+    const shabbat = schedule.shabbat
+      .map((row) =>
+        row.kind === 'candleLighting' ? { ...row, name: 'הדלקה', color: 'gold' as const } : row,
+      )
+      .toReversed();
+    const titles = { weekday: 'חול המועד', shabbat: 'יום טוב' };
+    await local().admin.updateSchedule.mutate({ ...schedule, titles, shabbat });
+    const display = await client().display.state.query({ displayId: 'main' });
+    expect(display.schedule.titles).toEqual(titles);
+    expect(display.schedule.shabbat).toEqual(shabbat);
+  });
+
+  it('keeps candle lighting and Arvit at the end of Shabbat in the Shabbat list', async () => {
+    const { schedule } = await local().admin.state.query();
+    const shabbat = schedule.shabbat.filter((row) => row.kind !== 'candleLighting');
+    await expect(
+      errorCode(local().admin.updateSchedule.mutate({ ...schedule, shabbat })),
     ).resolves.toBe('BAD_REQUEST');
   });
 
@@ -200,7 +224,7 @@ describe('editing', () => {
       errorCode(
         local().admin.updateSchedule.mutate({
           ...schedule,
-          weekday: [{ id: 'bad', name: 'מנחה', time: '25:00' }],
+          weekday: [{ kind: 'fixed', id: 'bad', name: 'מנחה', time: '25:00', color: 'default' }],
         }),
       ),
     ).resolves.toBe('BAD_REQUEST');
@@ -385,7 +409,10 @@ describe('admin state stream', () => {
         const { schedule } = await local().admin.state.query();
         await local().admin.updateSchedule.mutate({
           ...schedule,
-          weekday: [...schedule.weekday, { id: 'late', name: 'ערבית ב׳', time: '20:30' }],
+          weekday: [
+            ...schedule.weekday,
+            { kind: 'fixed', id: 'late', name: 'ערבית ב׳', time: '20:30', color: 'default' },
+          ],
         });
       },
     );

@@ -93,7 +93,7 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
     );
     const main = displays.displays.find((display) => display.id === MAIN_DISPLAY_ID);
     return {
-      schedule: { weekday: schedule.weekday, shabbat: schedule.shabbat },
+      schedule: { titles: schedule.titles, weekday: schedule.weekday, shabbat: schedule.shabbat },
       slots: slides.slots.toSorted((a, b) => a.slot - b.slot),
       library,
       slideIntervalSec: main?.slideIntervalSec ?? 10,

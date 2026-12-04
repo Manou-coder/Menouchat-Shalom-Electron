@@ -12,8 +12,8 @@ const updateSchedule = vi.fn<(input: ScheduleInput) => Promise<void>>(() => Prom
 // Only the procedure the cards call is needed.
 const api = { admin: { updateSchedule: { mutate: updateSchedule } } } as unknown as ApiClient;
 
-const { weekday, shabbat } = createDefaultSchedule();
-const schedule: ScheduleInput = { weekday, shabbat };
+const { titles, weekday, shabbat } = createDefaultSchedule();
+const schedule: ScheduleInput = { titles, weekday, shabbat };
 
 afterEach(() => {
   cleanup();
@@ -94,12 +94,72 @@ describe('prayer list cards', () => {
     expect(add.hasAttribute('disabled')).toBe(true);
   });
 
-  it('explains that Arvit after Shabbat is computed', () => {
-    render(
+  it('saves a new title for the screen, and offers to go back to the usual one', async () => {
+    renderWeekday();
+    expect(screen.queryByRole('button', { name: labels.resetTitle })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: labels.screenTitle }), {
+      target: { value: 'חול המועד' },
+    });
+    expect(screen.getByRole('button', { name: labels.resetTitle })).toBeTruthy();
+    save();
+    await waitFor(() => {
+      expect(updateSchedule).toHaveBeenCalledOnce();
+    });
+    expect(updateSchedule.mock.calls[0]?.[0].titles).toEqual({ ...titles, weekday: 'חול המועד' });
+  });
+
+  it('saves a colour per prayer', async () => {
+    renderWeekday();
+    fireEvent.change(screen.getByRole('combobox', { name: labels.colorOf('מנחה') }), {
+      target: { value: 'gold' },
+    });
+    save();
+    await waitFor(() => {
+      expect(updateSchedule).toHaveBeenCalledOnce();
+    });
+    expect(updateSchedule.mock.calls[0]?.[0].weekday[1]).toMatchObject({ color: 'gold' });
+  });
+});
+
+describe('Shabbat card', () => {
+  function renderShabbat() {
+    return render(
       <ApiClientContext value={api}>
         <ShabbatTimesCard schedule={schedule} />
       </ApiClientContext>,
     );
+  }
+
+  it('explains that candle lighting and Arvit after Shabbat are computed', () => {
+    renderShabbat();
     expect(screen.getByText(strings.admin.shabbat.hint)).toBeTruthy();
+    expect(screen.getByText(labels.computedTime.candleLighting)).toBeTruthy();
+    expect(screen.getByText(labels.computedTime.motzashArvit)).toBeTruthy();
+  });
+
+  it('renames the computed rows but never removes them', async () => {
+    renderShabbat();
+    expect(screen.queryByRole('button', { name: labels.remove('הדלקת נרות') })).toBeNull();
+    const [candleLighting] = screen.getAllByRole('textbox', { name: labels.name });
+    if (candleLighting === undefined) throw new Error('Expected the candle lighting row');
+    fireEvent.change(candleLighting, { target: { value: 'הדלקת נרות שבת' } });
+    save();
+    await waitFor(() => {
+      expect(updateSchedule).toHaveBeenCalledOnce();
+    });
+    expect(updateSchedule.mock.calls[0]?.[0].shabbat[0]).toEqual({
+      kind: 'candleLighting',
+      id: 'candle-lighting',
+      name: 'הדלקת נרות שבת',
+      color: 'red',
+    });
+  });
+
+  it('adds a prayer before Arvit at the end of Shabbat', () => {
+    renderShabbat();
+    fireEvent.click(screen.getByRole('button', { name: labels.add }));
+    const names = screen.getAllByRole('textbox', { name: labels.name });
+    expect((names.at(-1) as HTMLInputElement).value).toBe('ערבית');
+    expect((names.at(-2) as HTMLInputElement).value).toBe('');
   });
 });

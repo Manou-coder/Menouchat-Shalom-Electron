@@ -48,9 +48,18 @@ export const strings = {
     weekday: { title: 'זמני חול' },
     shabbat: {
       title: 'זמני שבת',
-      hint: 'ערבית של מוצאי שבת מחושבת אוטומטית ומוצגת אחרי התפילות האלה.',
+      hint: 'השעות של הדלקת הנרות ושל ערבית במוצאי שבת מחושבות אוטומטית. אפשר לשנות את השם, את הצבע ואת המקום שלהן.',
     },
     prayers: {
+      screenTitle: 'הכותרת במסך',
+      resetTitle: 'חזרה לכותרת הרגילה',
+      computedTime: {
+        candleLighting: 'לפי השקיעה',
+        motzashArvit: 'לפי צאת השבת',
+      },
+      color: 'צבע',
+      colorOf: (name: string) => `הצבע של ${name}`,
+      colors: { default: 'רגיל', red: 'אדום', gold: 'זהב', blue: 'כחול', green: 'ירוק' },
       name: 'שם התפילה',
       time: 'שעה',
       namePlaceholder: 'למשל: שחרית ב׳',

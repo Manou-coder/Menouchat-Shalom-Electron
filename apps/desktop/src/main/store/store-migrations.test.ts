@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createDefaultSettings } from '@menouchat/shared';
+import { createDefaultSettings, SCHEDULE_SCHEMA_VERSION } from '@menouchat/shared';
 
 import {
   createStore,
@@ -83,12 +83,41 @@ describe('schedule 1 → 2', () => {
     });
   });
 
-  it('reads a schedule.json written by 2.0.4 as version 2', async () => {
+  it('reads a schedule.json written by 2.0.4 as the current version', async () => {
     await writeFile(join(directory, 'schedule.json'), JSON.stringify(version1));
     const store = createStore(directory, { info: vi.fn(), warn: vi.fn() });
     const schedule = await store.schedule.read();
-    expect(schedule.schemaVersion).toBe(2);
+    expect(schedule.schemaVersion).toBe(SCHEDULE_SCHEMA_VERSION);
     expect(schedule.weekday.map((prayer) => prayer.time)).toEqual(['06:45', '13:30', '21:00']);
+  });
+});
+
+describe('schedule 2 → 3', () => {
+  const version2 = {
+    schemaVersion: 2,
+    weekday: [{ id: 'weekday-shacharit', name: 'שחרית', time: '06:45' }],
+    shabbat: [
+      { id: 'shabbat-shacharit', name: 'שחרית', time: '09:00' },
+      { id: 'shabbat-mincha', name: 'מנחה', time: '17:00' },
+    ],
+  };
+
+  it('adds the titles, a colour per prayer, and the computed rows around the Shabbat prayers', async () => {
+    await writeFile(join(directory, 'schedule.json'), JSON.stringify(version2));
+    const store = createStore(directory, { info: vi.fn(), warn: vi.fn() });
+    await expect(store.schedule.read()).resolves.toEqual({
+      schemaVersion: SCHEDULE_SCHEMA_VERSION,
+      titles: { weekday: 'ימי חול', shabbat: 'שבת קודש' },
+      weekday: [
+        { kind: 'fixed', id: 'weekday-shacharit', name: 'שחרית', time: '06:45', color: 'default' },
+      ],
+      shabbat: [
+        { kind: 'candleLighting', id: 'candle-lighting', name: 'הדלקת נרות', color: 'red' },
+        { kind: 'fixed', id: 'shabbat-shacharit', name: 'שחרית', time: '09:00', color: 'default' },
+        { kind: 'fixed', id: 'shabbat-mincha', name: 'מנחה', time: '17:00', color: 'default' },
+        { kind: 'motzashArvit', id: 'motzash-arvit', name: 'ערבית', color: 'default' },
+      ],
+    });
   });
 });
 

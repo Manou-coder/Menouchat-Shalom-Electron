@@ -82,12 +82,14 @@ export function frameRows(frame: Frame, count: number): FrameRow[] {
 /** The strip of wood between the frames and the panels, where the day's events go. */
 export const eventsLine = { top: 556, height: 38, maxWidth: 660 } as const;
 
-/** Left wooden panel, 21.6 px. */
+/**
+ * Left wooden panel, 21.6 px. v1 had candle lighting third; it is now a row of the Shabbat
+ * frame (schedule version 3), so Rabbeinu Tam moves up into its place.
+ */
 export const leftPanel = {
   dafYomi: { top: 594.6, labelRight: 255.5, valueLeft: 25 },
   parasha: { top: 639.1, labelRight: 216.8, valueLeft: 25 },
-  candleLighting: { top: 683.7, labelRight: 203, valueLeft: 25 },
-  rabbeinuTam: { top: 728.2, labelRight: 200, valueLeft: 25 },
+  rabbeinuTam: { top: 683.7, labelRight: 200, valueLeft: 25 },
 } satisfies Record<string, Placement>;
 
 /** Right wooden panel, 21.6 px; times step left and right to clear the clock. */

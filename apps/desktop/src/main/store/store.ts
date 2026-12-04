@@ -2,7 +2,9 @@ import {
   createDefaultDayEventSettings,
   createDefaultDisplays,
   DEFAULT_HTTP_PORT,
+  createComputedRows,
   createDefaultSchedule,
+  createDefaultTitles,
   createDefaultSettings,
   createDefaultSlides,
   displaysSchema,
@@ -73,6 +75,26 @@ export const migrateScheduleFrom1: Migration = ({ weekday, shabbat, ...rest }) =
 };
 
 /**
+ * Schedule 2 → 3: the default titles, the default colour on every prayer, and the computed
+ * Shabbat rows around the entered prayers, where they now appear on every theme.
+ */
+export const migrateScheduleFrom2: Migration = ({ weekday, shabbat, ...rest }) => {
+  const fixed = (prayers: unknown) =>
+    (Array.isArray(prayers) ? prayers : []).map((prayer: unknown) =>
+      typeof prayer === 'object' && prayer !== null
+        ? { ...prayer, kind: 'fixed', color: 'default' }
+        : prayer,
+    );
+  const computed = createComputedRows();
+  return {
+    ...rest,
+    titles: createDefaultTitles(),
+    weekday: fixed(weekday),
+    shabbat: [computed.first, ...fixed(shabbat), computed.last],
+  };
+};
+
+/**
  * Slides 1 → 2: every picture becomes an item of the library, its files left where they
  * are (`slides/<id>/`), and the slot shows that item.
  */
@@ -125,7 +147,7 @@ export function createStore(dataDirectory: string, logger: StoreLogger): Store {
         fileName: 'schedule.json',
         schema: scheduleSchema,
         currentVersion: SCHEDULE_SCHEMA_VERSION,
-        migrations: { 1: migrateScheduleFrom1 },
+        migrations: { 1: migrateScheduleFrom1, 2: migrateScheduleFrom2 },
         createDefault: createDefaultSchedule,
       },
       logger,

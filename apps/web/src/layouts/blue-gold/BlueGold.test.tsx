@@ -17,6 +17,7 @@ const state: DisplayState = {
   date: { year: 2026, month: 11, day: 27 },
   validUntil: 0,
   schedule: {
+    titles: createDefaultSchedule().titles,
     weekday: createDefaultSchedule().weekday,
     shabbat: createDefaultSchedule().shabbat,
   },
@@ -45,6 +46,8 @@ const state: DisplayState = {
 };
 
 const manyPrayers = Array.from({ length: 6 }, (_, index) => ({
+  kind: 'fixed' as const,
+  color: 'default' as const,
   id: `p${String(index)}`,
   name: `תפילה ${String(index + 1)}`,
   time: `1${String(index)}:00`,
@@ -73,7 +76,7 @@ describe('blue-gold layout', () => {
     render(
       layout.render({
         ...state,
-        schedule: { weekday: manyPrayers, shabbat: manyPrayers.slice(0, 1) },
+        schedule: { ...state.schedule, weekday: manyPrayers, shabbat: manyPrayers.slice(0, 1) },
       }),
     );
     for (const prayer of manyPrayers) {
@@ -81,6 +84,23 @@ describe('blue-gold layout', () => {
       expect(screen.getAllByText(prayer.time).length).toBeGreaterThan(0);
     }
     expect(screen.queryByText('שחרית')).toBeNull();
+  });
+
+  it('shows the titles the admin set, and Rabbeinu Tam after the Shabbat rows', () => {
+    const layout = findLayout('blue-gold');
+    if (layout === undefined) throw new Error('blue-gold is not registered');
+    render(
+      layout.render({
+        ...state,
+        schedule: { ...state.schedule, titles: { weekday: 'חול המועד', shabbat: 'יום טוב' } },
+      }),
+    );
+    expect(screen.getByText('חול המועד')).toBeTruthy();
+    expect(screen.getByText('יום טוב')).toBeTruthy();
+    const labelsInOrder = [...document.querySelectorAll('.blue-gold-label')].map(
+      (label) => label.textContent,
+    );
+    expect(labelsInOrder.slice(-3)).toEqual(['מנחה', 'ערבית', 'מוצ״ש ר״ת']);
   });
 
   it('shows the entered times, the computed zmanim and the calendar', () => {

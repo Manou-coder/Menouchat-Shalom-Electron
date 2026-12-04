@@ -1,9 +1,11 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 
-import { strings, type Prayer, type ZmanSnapshot } from '@menouchat/shared';
+import { strings, type ZmanSnapshot } from '@menouchat/shared';
 
 import logo from '../../assets/logo-symbol.png';
 import { DayEventsLine } from '../../display/DayEventsLine.tsx';
+import { PRAYER_COLOR_VALUES } from '../../display/prayer-colors.ts';
+import { prayerLines, type PrayerLine } from '../../display/prayer-rows.ts';
 import { Slideshow } from '../../display/Slideshow.tsx';
 import { useClock } from '../../display/use-clock.ts';
 import { useFitFontSize } from '../../display/use-fit-font-size.ts';
@@ -48,8 +50,8 @@ interface Item {
   key: string;
   label: string;
   value: string;
-  /** Candle lighting and Rabbeinu Tam stand out in red, as on the synagogue's posters. */
-  highlight?: boolean;
+  /** A CSS colour, or `undefined` for the theme's navy. */
+  color: string | undefined;
 }
 
 /** The most times side by side in a panel; more go on a second row. */
@@ -83,10 +85,7 @@ function Row({ items, compact = false }: { items: Item[]; compact?: boolean }) {
   return (
     <div className={`flex w-full justify-around ${compact ? 'blue-gold-compact' : ''}`}>
       {items.map((item) => (
-        <div
-          key={item.key}
-          className={`flex-1 text-center ${item.highlight === true ? 'blue-gold-red' : ''}`}
-        >
+        <div key={item.key} className="flex-1 text-center" style={{ color: item.color }}>
           <Label
             text={item.label}
             size={compact ? COMPACT_LABEL_SIZE : LABEL_SIZE}
@@ -101,13 +100,21 @@ function Row({ items, compact = false }: { items: Item[]; compact?: boolean }) {
   );
 }
 
-/** A panel's entered prayers, on one row or, when there are many, on two smaller ones. */
-function PrayerRows({ prayers }: { prayers: readonly Prayer[] }) {
-  const rows = splitRows(
-    prayers.map((prayer) => ({ key: prayer.id, label: prayer.name, value: prayer.time })),
-  );
-  return rows.map((items, index) => <Row key={index} items={items} compact={rows.length > 1} />);
+/**
+ * A panel's times, MAX_PER_ROW to a row, at full size while they need at most `fullRows`
+ * rows (what the panel has room for) and smaller beyond.
+ */
+function PanelRows({ items, fullRows }: { items: Item[]; fullRows: number }) {
+  const rows = splitRows(items);
+  return rows.map((row, index) => <Row key={index} items={row} compact={rows.length > fullRows} />);
 }
+
+const toItem = (line: PrayerLine): Item => ({
+  key: line.key,
+  label: line.name,
+  value: line.time,
+  color: line.color,
+});
 
 /** How long each of the daf yomi and the amud yomi stays in their shared tile. */
 const ALTERNATE_MS = 5_000;
@@ -259,35 +266,24 @@ export function BlueGold({ state }: LayoutProps<BlueGoldOptions>) {
         </div>
 
         <section className="blue-gold-panel" style={at(weekdayBox)}>
-          <h2>{labels.weekdayTitle}</h2>
-          <PrayerRows prayers={schedule.weekday} />
+          <h2>{schedule.titles.weekday}</h2>
+          <PanelRows items={prayerLines(schedule.weekday, shabbat).map(toItem)} fullRows={1} />
         </section>
 
         <section className="blue-gold-panel" style={at(shabbatBox)}>
-          <h2>{labels.shabbatTitle}</h2>
-          <PrayerRows prayers={schedule.shabbat} />
-          <div className="h-2" />
-          <Row
-            compact={schedule.shabbat.length > MAX_PER_ROW}
+          <h2>{schedule.titles.shabbat}</h2>
+          <PanelRows
             items={[
-              {
-                key: 'arvit',
-                label: labels.shabbat.arvit,
-                value: timeOf(shabbat.motzeiShabbatArvit),
-              },
-              {
-                key: 'candleLighting',
-                label: labels.candleLighting,
-                value: timeOf(shabbat.candleLighting),
-                highlight: true,
-              },
+              ...prayerLines(schedule.shabbat, shabbat).map(toItem),
+              // Rabbeinu Tam is not a row of the list: it stays last, in red as before.
               {
                 key: 'rabbeinuTam',
                 label: labels.rabbeinuTam,
                 value: timeOf(shabbat.rabbeinuTam),
-                highlight: true,
+                color: PRAYER_COLOR_VALUES.red,
               },
             ]}
+            fullRows={2}
           />
         </section>
 

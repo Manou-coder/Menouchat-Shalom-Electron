@@ -17,6 +17,7 @@ const state: DisplayState = {
   date: { year: 2026, month: 11, day: 27 },
   validUntil: 0,
   schedule: {
+    titles: createDefaultSchedule().titles,
     weekday: createDefaultSchedule().weekday,
     shabbat: createDefaultSchedule().shabbat,
   },
@@ -45,6 +46,8 @@ const state: DisplayState = {
 };
 
 const manyPrayers = Array.from({ length: 6 }, (_, index) => ({
+  kind: 'fixed' as const,
+  color: 'default' as const,
   id: `p${String(index)}`,
   name: `תפילה ${String(index + 1)}`,
   time: `1${String(index)}:00`,
@@ -73,7 +76,7 @@ describe('classic-portrait layout', () => {
     render(
       layout.render({
         ...state,
-        schedule: { weekday: manyPrayers, shabbat: manyPrayers.slice(0, 1) },
+        schedule: { ...state.schedule, weekday: manyPrayers, shabbat: manyPrayers.slice(0, 1) },
       }),
     );
     for (const prayer of manyPrayers) {
