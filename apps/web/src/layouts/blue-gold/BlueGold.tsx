@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 
 import { strings, type ZmanSnapshot } from '@menouchat/shared';
 
-import logo from '../../assets/logo-symbol.png';
+import logo from '../../assets/logo-name.png';
 import { DayEventsLine } from '../../display/DayEventsLine.tsx';
 import { PRAYER_COLOR_VALUES } from '../../display/prayer-colors.ts';
 import { prayerLines, type PrayerLine } from '../../display/prayer-rows.ts';
@@ -312,7 +312,8 @@ export function BlueGold({ state }: LayoutProps<BlueGoldOptions>) {
         <PictureFrame />
 
         <div className="blue-gold-footer flex items-center justify-center gap-3" style={at(footer)}>
-          <img src={logo} alt="" className="h-10" />
+          {/* The candle, the book and the name, as the owner asked: the symbol alone was not enough. */}
+          <img src={logo} alt={strings.appName} className="h-11" />
           <span>{labels.association}</span>
         </div>
       </div>
