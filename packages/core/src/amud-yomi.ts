@@ -19,7 +19,7 @@ const t = (name: string, last: number, lastSide: Side, first = 2, firstSide: Sid
  * Dirshu's Amud HaYomi: one amud a day, every day, through the Vilna Shas in the daf yomi's
  * order (with Shekalim). Last amudim are Sefaria's Vilna lengths (api/shape/Bavli); Shekalim,
  * Kinnim, Tamid and Middot follow the Vilna volume, as Sefaria has no Bavli text for them.
- * The cycle's dates check out against Dirshu's siyum on Yoma on 17 October 2026.
+ * Checked against Hebcal's Amud HaYomi from 2023 to 2031: Sukkah began on 19 October 2026.
  */
 const SHAS: readonly Tractate[] = [
   t('Berachot', 64, 'a'),
@@ -71,8 +71,8 @@ const lengths = SHAS.map((tractate) => amudIndex(tractate.last) - amudIndex(trac
 /** Days in one cycle of the Shas. */
 export const AMUD_YOMI_CYCLE_DAYS = lengths.reduce((sum, length) => sum + length, 0);
 
-/** Berachot 2a was learnt on Rosh Chodesh Cheshvan 5784 (30 Tishrei, 15 October 2023). */
-const CYCLE_START = new HDate(30, 'Tishrei', 5784).abs();
+/** Berachot 2a was learnt on 1 Cheshvan 5784 (16 October 2023), as Hebcal and Dirshu date it. */
+const CYCLE_START = new HDate(1, 'Cheshvan', 5784).abs();
 
 /**
  * In the usual notation, a point for side a and a colon for side b: e.g. `סוכה כא:`, or

@@ -84,7 +84,7 @@ describe('buildDisplayState', () => {
       hebrewDate: 'י״ז כסלו תשפ״ז',
       parasha: 'וישלח',
       dafYomi: 'ערכין י׳',
-      amudYomi: 'סוכה כב.',
+      amudYomi: 'סוכה כא:',
     });
     expect(state.schedule.weekday[0]).toMatchObject({ name: 'שחרית', time: '06:20' });
     expect(state.layoutId).toBe('classic-portrait');
