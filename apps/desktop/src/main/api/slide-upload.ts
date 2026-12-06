@@ -29,7 +29,7 @@ export function parseSlideUpload(form: FormData): SlideUpload {
   const image = form.get(SLIDE_UPLOAD_FIELDS.image);
 
   if (slot !== undefined && !slot.success) {
-    throw new AdminError('BAD_REQUEST', 'Expected a slot from 1 to 4');
+    throw new AdminError('BAD_REQUEST', 'Expected a slot from 1 to 8');
   }
   if (typeof title !== 'string' || title.trim().length === 0 || title.length > 200) {
     throw new AdminError('BAD_REQUEST', 'Expected a title of 1 to 200 characters');

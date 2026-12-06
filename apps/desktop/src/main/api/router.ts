@@ -12,6 +12,7 @@ import {
   scheduleInputSchema,
   slideIntervalInputSchema,
   slideToggleInputSchema,
+  slotScheduleInputSchema,
   libraryItemRefInputSchema,
   renameLibraryItemInputSchema,
   showLibraryItemInputSchema,
@@ -23,6 +24,7 @@ import {
   type ScheduleInput,
   type LibraryItem,
   type SlideSlot,
+  type SlotSchedule,
   type UpdateCheckResult,
 } from '@menouchat/shared';
 
@@ -42,6 +44,7 @@ export interface AdminApi {
   uploadFile(upload: SlideUpload): Promise<LibraryItem>;
   showItem(slot: SlideSlot, itemId: string): Promise<void>;
   setSlideEnabled(slot: SlideSlot, enabled: boolean): Promise<void>;
+  setSlotSchedule(slot: SlideSlot, schedule: SlotSchedule): Promise<void>;
   setSlideInterval(seconds: number): Promise<void>;
   setLayout(layoutId: LayoutId): Promise<void>;
   setDayEventEnabled(kind: DayEventKind, enabled: boolean): Promise<void>;
@@ -156,6 +159,9 @@ export function createAppRouter({ version, displayStates, admin, desktop }: AppR
         setEnabled: adminProcedure
           .input(slideToggleInputSchema)
           .mutation(({ input }) => admin.setSlideEnabled(input.slot, input.enabled)),
+        setSchedule: adminProcedure
+          .input(slotScheduleInputSchema)
+          .mutation(({ input }) => admin.setSlotSchedule(input.slot, input.schedule)),
         setInterval: adminProcedure
           .input(slideIntervalInputSchema)
           .mutation(({ input }) => admin.setSlideInterval(input.slideIntervalSec)),

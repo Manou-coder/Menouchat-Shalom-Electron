@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { createTRPCClient, httpLink, TRPCClientError } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { libraryFileUrl, SLIDE_UPLOAD_FIELDS, TEMPLATE_UPLOAD_FIELDS } from '@menouchat/shared';
+import {
+  createAlwaysSchedule,
+  libraryFileUrl,
+  SLIDE_UPLOAD_FIELDS,
+  TEMPLATE_UPLOAD_FIELDS,
+} from '@menouchat/shared';
 
 import type { AppRouter } from '../api/router.ts';
 import { createTestApp, TEST_TOKEN, type TestApp } from '../testing/test-app.ts';
@@ -276,7 +281,15 @@ describe('slides', () => {
     const page = await fetch(`${baseUrl}${libraryFileUrl(item, item.image)}`);
     expect(page.status).toBe(200);
     const state = await local().admin.state.query();
-    expect(state.slots).toEqual([{ slot: 2, itemId: item.id, enabled: true }]);
+    expect(state.slots).toEqual([
+      {
+        slot: 2,
+        itemId: item.id,
+        enabled: true,
+        schedule: createAlwaysSchedule(),
+        phase: 'showing',
+      },
+    ]);
     expect(state.library).toEqual([
       expect.objectContaining({ id: item.id, sizeBytes: 4 + JPEG.length }),
     ]);
@@ -288,11 +301,15 @@ describe('slides', () => {
     const second = await local().admin.slides.upload.mutate(uploadForm(2));
 
     const { slots, library } = await local().admin.state.query();
-    expect(slots).toEqual([{ slot: 2, itemId: second.id, enabled: false }]);
+    expect(slots).toEqual([
+      expect.objectContaining({ slot: 2, itemId: second.id, enabled: false }),
+    ]);
     expect(library.map((item) => item.id)).toEqual([second.id, first.id]);
     await local().admin.slides.show.mutate({ slot: 3, itemId: first.id });
     await expect(local().admin.state.query()).resolves.toMatchObject({
-      slots: expect.arrayContaining([{ slot: 3, itemId: first.id, enabled: true }]) as unknown,
+      slots: expect.arrayContaining([
+        expect.objectContaining({ slot: 3, itemId: first.id, enabled: true }),
+      ]) as unknown,
     });
   });
 
@@ -317,6 +334,43 @@ describe('slides', () => {
     ]);
   });
 
+  it('keeps a slot off the display outside its schedule, and keeps the schedule with a new picture', async () => {
+    const first = await local().admin.slides.upload.mutate(uploadForm(1));
+    await local().admin.slides.upload.mutate(uploadForm(2));
+    // Ended in 2020: never shown again.
+    const ended = { ...createAlwaysSchedule(), end: '2020-01-01T00:00' };
+    await local().admin.slides.setSchedule.mutate({ slot: 2, schedule: ended });
+
+    const display = await client().display.state.query({ displayId: 'main' });
+    expect(display.slideshow.pages.map((p) => p.url)).toEqual([libraryFileUrl(first, first.image)]);
+    const replaced = await local().admin.slides.upload.mutate(uploadForm(2));
+    const { slots } = await local().admin.state.query();
+    expect(slots[1]).toEqual({
+      slot: 2,
+      itemId: replaced.id,
+      enabled: true,
+      schedule: ended,
+      phase: 'ended',
+    });
+  });
+
+  it('refuses a schedule for an empty slot, or one that ends before it starts', async () => {
+    await expect(
+      errorCode(
+        local().admin.slides.setSchedule.mutate({ slot: 6, schedule: createAlwaysSchedule() }),
+      ),
+    ).resolves.toBe('NOT_FOUND');
+    await local().admin.slides.upload.mutate(uploadForm(6));
+    const backwards = {
+      ...createAlwaysSchedule(),
+      start: '2026-12-26T21:00',
+      end: '2026-12-24T18:30',
+    };
+    await expect(
+      errorCode(local().admin.slides.setSchedule.mutate({ slot: 6, schedule: backwards })),
+    ).resolves.toBe('BAD_REQUEST');
+  });
+
   it('refuses images that are not JPEG, unknown slots, and leaves nothing behind', async () => {
     await expect(
       errorCode(local().admin.slides.upload.mutate(uploadForm(2, JPEG, 'image/png'))),
@@ -324,7 +378,7 @@ describe('slides', () => {
     await expect(
       errorCode(local().admin.slides.upload.mutate(uploadForm(2, new Uint8Array([1, 2, 3])))),
     ).resolves.toBe('BAD_REQUEST');
-    await expect(errorCode(local().admin.slides.upload.mutate(uploadForm(5)))).resolves.toBe(
+    await expect(errorCode(local().admin.slides.upload.mutate(uploadForm(9)))).resolves.toBe(
       'BAD_REQUEST',
     );
     await expect(local().admin.state.query()).resolves.toMatchObject({ slots: [], library: [] });

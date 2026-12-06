@@ -8,8 +8,9 @@ import {
   type DisplayInputs,
 } from './build-display-state.ts';
 
-// Waking a little after local midnight keeps the new day's snapshot clear of clock skew.
-const MIDNIGHT_MARGIN_MS = 1_000;
+// Waking a little after local midnight, or after a slot's schedule turns, keeps the new
+// snapshot clear of clock skew.
+const REFRESH_MARGIN_MS = 1_000;
 
 export interface DisplayStateServiceDependencies {
   readInputs: () => Promise<DisplayInputs>;
@@ -20,7 +21,7 @@ export interface DisplayStateServiceDependencies {
 export interface DisplayStateService {
   /** `undefined` when no display has this id. */
   get(displayId: string): Promise<DisplayState | undefined>;
-  /** The current snapshot, then a new one after every change and at each local midnight. */
+  /** The current snapshot, then a new one after every change, at each local midnight and when a slot's schedule turns. */
   watch(displayId: string, signal: AbortSignal): AsyncGenerator<DisplayState>;
 }
 
@@ -45,8 +46,8 @@ export function createDisplayStateService(
         return;
       }
       yield state;
-      const untilMidnight = state.validUntil - dependencies.now() + MIDNIGHT_MARGIN_MS;
-      await dependencies.changes.wait(Math.max(untilMidnight, MIDNIGHT_MARGIN_MS), signal);
+      const untilStale = state.validUntil - dependencies.now() + REFRESH_MARGIN_MS;
+      await dependencies.changes.wait(Math.max(untilStale, REFRESH_MARGIN_MS), signal);
     }
   }
 

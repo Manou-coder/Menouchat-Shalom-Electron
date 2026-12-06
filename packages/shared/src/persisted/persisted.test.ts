@@ -4,7 +4,13 @@ import { storedFileNameSchema, timeOfDaySchema } from './common.ts';
 import { createDefaultDisplays, displaysSchema } from './displays.ts';
 import { createDefaultSchedule, scheduleSchema } from './schedule.ts';
 import { createDefaultSettings, settingsSchema } from './settings.ts';
-import { createDefaultSlides, slidesSchema } from './slides.ts';
+import {
+  createAlwaysSchedule,
+  createDefaultSlides,
+  slidesSchema,
+  SLIDES_SCHEMA_VERSION,
+  slotScheduleSchema,
+} from './slides.ts';
 
 const slideId = '0b7f8a59-3a3e-4c55-9d0e-2f61c1f0a6a1';
 
@@ -64,10 +70,10 @@ describe('slidesSchema', () => {
     original: 'original.pdf',
     image: 'page-1.jpg',
   });
-  const document = (slots: unknown[]) => ({
-    schemaVersion: 2,
+  const document = (slots: object[]) => ({
+    schemaVersion: SLIDES_SCHEMA_VERSION,
     library: [picture(slideId), picture(second)],
-    slots,
+    slots: slots.map((slot) => ({ schedule: createAlwaysSchedule(), ...slot })),
   });
 
   it('accepts one picture per slot', () => {
@@ -100,7 +106,7 @@ describe('slidesSchema', () => {
     ).toBe(false);
   });
 
-  it.each([0, 5])('rejects slot %i: v1 had four', (slot) => {
+  it.each([0, 9])('rejects slot %i: there are eight', (slot) => {
     expect(
       slidesSchema.safeParse(document([{ slot, itemId: slideId, enabled: true }])).success,
     ).toBe(false);
@@ -130,5 +136,33 @@ describe('displaysSchema', () => {
     expect(displaysSchema.safeParse({ ...createDefaultDisplays(), schemaVersion: 2 }).success).toBe(
       false,
     );
+  });
+});
+
+describe('slotScheduleSchema', () => {
+  const always = createAlwaysSchedule();
+
+  it('accepts dates, days and hours in order', () => {
+    expect(
+      slotScheduleSchema.safeParse({
+        start: '2026-12-24T18:30',
+        end: '2026-12-26T21:00',
+        days: [5, 6],
+        hours: { from: '13:00', to: '20:00' },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an end before the start, hours out of order and unknown days', () => {
+    const invalid = [
+      { ...always, start: '2026-12-26T21:00', end: '2026-12-24T18:30' },
+      { ...always, hours: { from: '20:00', to: '13:00' } },
+      { ...always, days: [7] },
+      { ...always, days: [1, 1] },
+      { ...always, start: '2026-12-24 18:30' },
+    ];
+    for (const schedule of invalid) {
+      expect(slotScheduleSchema.safeParse(schedule).success).toBe(false);
+    }
   });
 });

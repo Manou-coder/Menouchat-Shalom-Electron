@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
-import { storedFileNameSchema } from './common.ts';
+import { storedFileNameSchema, timeOfDaySchema } from './common.ts';
 
-/** 2: the slots show items of a picture library, which keeps what slots no longer show. */
-export const SLIDES_SCHEMA_VERSION = 2;
+/**
+ * 2: the slots show items of a picture library, which keeps what slots no longer show.
+ * 3: eight slots, each with a showing schedule (the gabbai's request).
+ */
+export const SLIDES_SCHEMA_VERSION = 3;
 
-/** Like v1: four fixed slots, shown in slot order (owner's decision, plan §9.2). */
-export const SLIDE_SLOTS = [1, 2, 3, 4] as const;
+/** Fixed slots, shown in slot order: four in v1, eight since version 3. */
+export const SLIDE_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 export const slideSlotSchema = z.union(SLIDE_SLOTS.map((slot) => z.literal(slot)));
 export type SlideSlot = z.infer<typeof slideSlotSchema>;
@@ -95,11 +98,52 @@ export const libraryItemSchema = z.discriminatedUnion('kind', [
 
 export type LibraryItem = z.infer<typeof libraryItemSchema>;
 
-/** A filled slot: the library item it shows, and whether the screens show it. */
+/** A wall-clock date and time in the location's zone, as `<input type="datetime-local">` gives it. */
+export const localDateTimeSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/, {
+    error: 'Expected YYYY-MM-DDTHH:MM',
+  });
+
+/** Weekdays as numbers, 0 for Sunday. */
+export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/**
+ * When a slot's picture is on the screens: between two dates, on some weekdays, within the
+ * same hours each of those days. Times are wall-clock times of the location.
+ */
+export const slotScheduleSchema = z
+  .object({
+    start: localDateTimeSchema.nullable(),
+    end: localDateTimeSchema.nullable(),
+    days: z
+      .array(z.int().min(0).max(6))
+      .refine((days) => new Set(days).size === days.length, { error: 'Each day appears once' }),
+    hours: z
+      .object({ from: timeOfDaySchema, to: timeOfDaySchema })
+      .refine((hours) => hours.from < hours.to, { error: 'The hours end after they start' })
+      .nullable(),
+  })
+  .refine(
+    (schedule) => schedule.start === null || schedule.end === null || schedule.start < schedule.end,
+    { error: 'The end comes after the start' },
+  );
+export type SlotSchedule = z.infer<typeof slotScheduleSchema>;
+
+/** Always on the screens: what every slot had before version 3. */
+export function createAlwaysSchedule(): SlotSchedule {
+  return { start: null, end: null, days: [...WEEKDAYS], hours: null };
+}
+
+/**
+ * A filled slot: the library item it shows, whether it is switched on, and when it shows.
+ * A switched-off slot never shows, whatever its schedule.
+ */
 export const slotSchema = z.object({
   slot: slideSlotSchema,
   itemId: libraryItemIdSchema,
   enabled: z.boolean(),
+  schedule: slotScheduleSchema,
 });
 
 export type Slot = z.infer<typeof slotSchema>;

@@ -4,7 +4,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createDefaultSettings, SCHEDULE_SCHEMA_VERSION } from '@menouchat/shared';
+import {
+  createAlwaysSchedule,
+  createDefaultSettings,
+  SCHEDULE_SCHEMA_VERSION,
+  SLIDES_SCHEMA_VERSION,
+} from '@menouchat/shared';
 
 import {
   createStore,
@@ -12,6 +17,7 @@ import {
   migrateSettingsFrom1,
   migrateSettingsFrom2,
   migrateSlidesFrom1,
+  migrateSlidesFrom2,
 } from './store.ts';
 
 let directory: string;
@@ -154,11 +160,30 @@ describe('slides 1 → 2', () => {
     });
   });
 
-  it('reads a slides.json written by 2.0.4 as version 2', async () => {
+  it('reads a slides.json written by 2.0.4 as the current version, each slot always shown', async () => {
     await writeFile(join(directory, 'slides.json'), JSON.stringify(version1));
     const store = createStore(directory, { info: vi.fn(), warn: vi.fn() });
     const slides = await store.slides.read();
-    expect(slides.schemaVersion).toBe(2);
-    expect(slides.slots).toEqual([{ slot: 3, itemId: id, enabled: false }]);
+    expect(slides.schemaVersion).toBe(SLIDES_SCHEMA_VERSION);
+    expect(slides.slots).toEqual([
+      { slot: 3, itemId: id, enabled: false, schedule: createAlwaysSchedule() },
+    ]);
+  });
+});
+
+describe('slides 2 → 3', () => {
+  it('keeps every slot and shows it all the time, as before schedules', () => {
+    const itemId = '00000000-0000-4000-8000-000000000001';
+    expect(
+      migrateSlidesFrom2({
+        schemaVersion: 2,
+        library: [],
+        slots: [{ slot: 4, itemId, enabled: false }],
+      }),
+    ).toEqual({
+      schemaVersion: 2,
+      library: [],
+      slots: [{ slot: 4, itemId, enabled: false, schedule: createAlwaysSchedule() }],
+    });
   });
 });

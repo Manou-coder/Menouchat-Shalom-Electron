@@ -1,4 +1,5 @@
 import {
+  createAlwaysSchedule,
   createDefaultDayEventSettings,
   createDefaultDisplays,
   DEFAULT_HTTP_PORT,
@@ -127,6 +128,15 @@ export const migrateSlidesFrom1: Migration = ({ slides, ...rest }) => {
   };
 };
 
+/** Slides 2 → 3: every slot keeps showing all the time, as before schedules existed. */
+export const migrateSlidesFrom2: Migration = ({ slots, ...rest }) => ({
+  ...rest,
+  slots: (Array.isArray(slots) ? slots : []).map((slot: unknown) => ({
+    ...(typeof slot === 'object' ? slot : {}),
+    schedule: createAlwaysSchedule(),
+  })),
+});
+
 /** `dataDirectory` is `userData/data`. */
 export function createStore(dataDirectory: string, logger: StoreLogger): Store {
   return {
@@ -158,7 +168,7 @@ export function createStore(dataDirectory: string, logger: StoreLogger): Store {
         fileName: 'slides.json',
         schema: slidesSchema,
         currentVersion: SLIDES_SCHEMA_VERSION,
-        migrations: { 1: migrateSlidesFrom1 },
+        migrations: { 1: migrateSlidesFrom1, 2: migrateSlidesFrom2 },
         createDefault: createDefaultSlides,
       },
       logger,

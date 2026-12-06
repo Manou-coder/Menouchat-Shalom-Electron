@@ -7,6 +7,7 @@ import {
   libraryItemIdSchema,
   libraryItemSchema,
   slideSlotSchema,
+  slotScheduleSchema,
   slotSchema,
 } from './persisted/slides.ts';
 
@@ -42,11 +43,15 @@ export const updateCheckResultSchema = z.discriminatedUnion('result', [
 ]);
 export type UpdateCheckResult = z.infer<typeof updateCheckResultSchema>;
 
-/** Everything the admin shows, pushed again after every change. */
+/** Where a filled slot's schedule stands now; see `ShowingPhase` in the core. */
+export const SHOWING_PHASES = ['showing', 'waiting', 'upcoming', 'ended'] as const;
+export const showingPhaseSchema = z.enum(SHOWING_PHASES);
+
+/** Everything the admin shows, pushed again after every change and when a schedule turns. */
 export const adminStateSchema = z.object({
   schedule: scheduleInputSchema,
-  /** The filled slots. */
-  slots: z.array(slotSchema),
+  /** The filled slots, each with where its schedule stands now. */
+  slots: z.array(slotSchema.extend({ phase: showingPhaseSchema })),
   /** Every picture and template, newest first, with the room its files take on disk. */
   library: z.array(z.intersection(libraryItemSchema, z.object({ sizeBytes: z.number() }))),
   slideIntervalSec: displaySchema.shape.slideIntervalSec,
@@ -61,6 +66,11 @@ export const adminStateSchema = z.object({
 export type AdminState = z.infer<typeof adminStateSchema>;
 
 export const slideToggleInputSchema = z.object({ slot: slideSlotSchema, enabled: z.boolean() });
+
+export const slotScheduleInputSchema = z.object({
+  slot: slideSlotSchema,
+  schedule: slotScheduleSchema,
+});
 
 /** Limits of one upload: the original file and its first page converted to JPEG in the browser. */
 export const SLIDE_UPLOAD_LIMITS = {

@@ -11,6 +11,8 @@ export {
   SLIDE_UPLOAD_LIMITS,
   slideIntervalInputSchema,
   slideToggleInputSchema,
+  slotScheduleInputSchema,
+  SHOWING_PHASES,
   updateCheckResultSchema,
   updateStatusSchema,
   type AdminState,

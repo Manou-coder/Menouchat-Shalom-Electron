@@ -44,6 +44,7 @@ export async function createTestApp(
     changes,
     phoneUrls: (port) => [`http://192.168.1.10:${String(port)}/admin`],
     updateStatus: () => ({ status: 'ready', version: '2.0.1' }),
+    now,
   });
 
   const server = await createServer({

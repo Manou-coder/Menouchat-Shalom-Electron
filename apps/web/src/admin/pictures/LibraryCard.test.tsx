@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { strings, type LibraryItem, type Slot } from '@menouchat/shared';
+import { createAlwaysSchedule, strings, type LibraryItem, type Slot } from '@menouchat/shared';
 
 import { ApiClientContext, type ApiClient } from '../../api/api-client.ts';
 import { LibraryCard } from './LibraryCard.tsx';
@@ -37,7 +37,9 @@ const template: LibraryItem & { sizeBytes: number } = {
   sizeBytes: 1024 * 1024,
 };
 
-const slots: Slot[] = [{ slot: 2, itemId: template.id, enabled: true }];
+const slots: Slot[] = [
+  { slot: 2, itemId: template.id, enabled: true, schedule: createAlwaysSchedule() },
+];
 
 afterEach(() => {
   cleanup();

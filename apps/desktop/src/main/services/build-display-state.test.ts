@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  createAlwaysSchedule,
   createDefaultDisplays,
   createDefaultSchedule,
   createDefaultSettings,
@@ -24,10 +25,16 @@ const picture = (id: string): LibraryItem => ({
   image: 'page-1.jpg',
 });
 
-const slot = (itemId: string, number: Slot['slot'], enabled: boolean): Slot => ({
+const slot = (
+  itemId: string,
+  number: Slot['slot'],
+  enabled: boolean,
+  schedule: Slot['schedule'] = createAlwaysSchedule(),
+): Slot => ({
   slot: number,
   itemId,
   enabled,
+  schedule,
 });
 
 const A = '00000000-0000-4000-8000-00000000000a';
@@ -98,6 +105,37 @@ describe('buildDisplayState', () => {
         { key: `${C}/page-1.jpg`, url: `/slides/${C}/page-1.jpg` },
       ],
     });
+  });
+
+  it('hides a slot outside its schedule and refreshes when the next one turns', () => {
+    const slides = {
+      ...createDefaultSlides(),
+      library: [picture(A), picture(B)],
+      slots: [
+        // Fridays from 13:00 to 20:00, Jerusalem time.
+        slot(A, 1, true, {
+          start: null,
+          end: null,
+          days: [5],
+          hours: { from: '13:00', to: '20:00' },
+        }),
+        // From Sunday 29 November.
+        slot(B, 2, true, {
+          start: '2026-11-29T00:00',
+          end: null,
+          days: [0, 1, 2, 3, 4, 5, 6],
+          hours: null,
+        }),
+      ],
+    };
+    const noon = buildDisplayState(inputs({ slides }), 'main', FRIDAY_NOON);
+    expect(noon.slideshow.pages).toEqual([]);
+    // 13:00 in Jerusalem (UTC+2), sooner than midnight.
+    expect(new Date(noon.validUntil).toISOString()).toBe('2026-11-27T11:00:00.000Z');
+
+    const afternoon = buildDisplayState(inputs({ slides }), 'main', Date.UTC(2026, 10, 27, 11));
+    expect(afternoon.slideshow.pages.map((page) => page.key)).toEqual([`${A}/page-1.jpg`]);
+    expect(new Date(afternoon.validUntil).toISOString()).toBe('2026-11-27T18:00:00.000Z');
   });
 
   it('rejects unknown displays', () => {

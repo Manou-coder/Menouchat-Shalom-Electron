@@ -1,13 +1,13 @@
-import { ImagePlus, Pencil, Replace, ZoomIn } from 'lucide-react';
+import { CalendarClock, ImagePlus, Pencil, Replace, ZoomIn } from 'lucide-react';
 import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 
 import {
   SLIDE_SLOTS,
   strings,
+  type AdminState,
   type LibraryItem,
   type SlideSlot,
-  type Slot,
 } from '@menouchat/shared';
 
 import { useApiClient } from '../../api/api-client.ts';
@@ -17,11 +17,15 @@ import { LibraryThumbnail } from '../pictures/LibraryThumbnail.tsx';
 import { PictureChooser } from '../pictures/PictureChooser.tsx';
 import { PictureLightbox } from '../pictures/PictureLightbox.tsx';
 import { TemplateEditor } from '../pictures/TemplateEditor.tsx';
+import { PhaseBadge, scheduleSummary, SlotScheduleEditor } from './SlotSchedule.tsx';
 import { Card, ErrorMessage } from '../ui/Card.tsx';
 import { Toggle } from '../ui/fields.tsx';
 import { useAction } from '../use-action.ts';
 
 const labels = strings.admin.slides;
+const scheduleLabels = strings.admin.slotSchedule;
+
+type SlotEntry = AdminState['slots'][number];
 
 const MIN_INTERVAL = 3;
 const MAX_INTERVAL = 300;
@@ -87,13 +91,14 @@ function SlotCard({
   library,
 }: {
   slot: SlideSlot;
-  entry: Slot | undefined;
+  entry: SlotEntry | undefined;
   item: LibraryItem | undefined;
   library: readonly LibraryItem[];
 }) {
   const api = useApiClient();
   // The chooser, or the editor on the slot's template or on a new one for this slot.
   const [dialog, setDialog] = useState<'choose' | 'enlarge' | 'new-template' | 'edit-template'>();
+  const [scheduling, setScheduling] = useState(false);
   const toggle = useAction((enabled: boolean) =>
     api.admin.slides.setEnabled.mutate({ slot, enabled }),
   );
@@ -139,6 +144,12 @@ function SlotCard({
         <span className="truncate font-medium" title={item?.name}>
           <bdi>{item?.name ?? labels.empty}</bdi>
         </span>
+        {entry !== undefined && (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">
+            {entry.enabled && <PhaseBadge phase={entry.phase} schedule={entry.schedule} />}
+            <span>{scheduleSummary(entry.schedule)}</span>
+          </span>
+        )}
         {template !== undefined && (
           <button
             type="button"
@@ -153,7 +164,7 @@ function SlotCard({
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Toggle
           label={labels.shown}
           isSelected={shown}
@@ -161,14 +172,38 @@ function SlotCard({
           onChange={(enabled) => void toggle.run(enabled)}
         />
         {item !== undefined && (
-          <Button variant="secondary" onPress={open}>
-            <span className="flex items-center gap-2 whitespace-nowrap">
-              <Replace aria-hidden className="size-5" />
-              {labels.change}
-            </span>
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              aria-label={scheduleLabels.openFor(slot)}
+              aria-expanded={scheduling}
+              onPress={() => {
+                setScheduling((open) => !open);
+              }}
+            >
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <CalendarClock aria-hidden className="size-5" />
+                {scheduleLabels.open}
+              </span>
+            </Button>
+            <Button variant="secondary" onPress={open}>
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <Replace aria-hidden className="size-5" />
+                {labels.change}
+              </span>
+            </Button>
+          </div>
         )}
       </div>
+      {scheduling && entry !== undefined && (
+        <SlotScheduleEditor
+          slot={slot}
+          schedule={entry.schedule}
+          onClose={() => {
+            setScheduling(false);
+          }}
+        />
+      )}
       <ErrorMessage message={toggle.error ?? show.error} />
 
       {dialog === 'enlarge' && item !== undefined && (
@@ -219,13 +254,13 @@ function SlotNumber({ slot }: { slot: SlideSlot }) {
   );
 }
 
-/** v1's four slide slots, each showing an item of the library, and the seconds per slide. */
+/** The eight slide slots, each showing an item of the library on its schedule, and the seconds per slide. */
 export function SlidesCard({
   slots,
   library,
   slideIntervalSec,
 }: {
-  slots: readonly Slot[];
+  slots: readonly SlotEntry[];
   library: readonly LibraryItem[];
   slideIntervalSec: number;
 }) {

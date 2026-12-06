@@ -1,4 +1,4 @@
-import { civilDateAt, computeDay, startOfNextCivilDate } from '@menouchat/core';
+import { civilDateAt, computeDay, showingStateAt, startOfNextCivilDate } from '@menouchat/core';
 import {
   libraryFileUrl,
   type DisplayState,
@@ -35,6 +35,18 @@ export function buildDisplayState(
   }
   const { location } = inputs.settings;
   const date = civilDateAt(instant, location.timeZoneId);
+  // The switched-on slots whose schedule shows them now; the snapshot lasts until one turns.
+  let validUntil = startOfNextCivilDate(date, location);
+  const shownSlots = inputs.slides.slots.filter((slot) => {
+    if (!slot.enabled) {
+      return false;
+    }
+    const showing = showingStateAt(slot.schedule, instant, location.timeZoneId);
+    if (showing.nextChange !== null && showing.nextChange < validUntil) {
+      validUntil = showing.nextChange;
+    }
+    return showing.phase === 'showing';
+  });
   const day = computeDay(date, location, {
     candleLightingMinutes: inputs.settings.candleLightingMinutes,
     motzeiShabbatArvitOffsetMinutes: inputs.settings.motzashArvitOffsetMinutes,
@@ -46,7 +58,7 @@ export function buildDisplayState(
     locationName: location.name,
     timeZoneId: location.timeZoneId,
     date,
-    validUntil: startOfNextCivilDate(date, location),
+    validUntil,
     schedule: {
       titles: inputs.schedule.titles,
       weekday: inputs.schedule.weekday,
@@ -62,9 +74,8 @@ export function buildDisplayState(
     events: day.events.filter((event) => inputs.settings.events[event.kind]),
     slideshow: {
       intervalSec: display.slideIntervalSec,
-      // The enabled slots, in slot order, as v1 did.
-      pages: inputs.slides.slots
-        .filter((slot) => slot.enabled)
+      // In slot order, as v1 did.
+      pages: shownSlots
         .toSorted((a, b) => a.slot - b.slot)
         .flatMap((slot) => {
           const item = inputs.slides.library.find((candidate) => candidate.id === slot.itemId);

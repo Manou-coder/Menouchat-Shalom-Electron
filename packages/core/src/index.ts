@@ -16,3 +16,9 @@ export {
   type MinutesOfDay,
 } from './time-of-day.ts';
 export { civilDateAt, InvalidTimeZoneError, startOfNextCivilDate, type Zman } from './zman.ts';
+export {
+  showingStateAt,
+  type ShowingPhase,
+  type ShowingSchedule,
+  type ShowingState,
+} from './showing-schedule.ts';

@@ -100,6 +100,7 @@ async function start(): Promise<void> {
       return hosts.map((host) => `http://${host}:${String(listeningPort)}/admin`);
     },
     updateStatus: () => updates.status(),
+    now: Date.now,
   });
 
   // Local windows always use the loopback address, whichever interfaces the server is on.

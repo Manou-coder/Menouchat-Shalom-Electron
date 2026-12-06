@@ -70,8 +70,13 @@ export {
   slidesSchema,
   SLIDES_SCHEMA_VERSION,
   slotSchema,
+  slotScheduleSchema,
+  createAlwaysSchedule,
+  localDateTimeSchema,
+  WEEKDAYS,
   type LibraryItem,
   type SlideSlot,
   type Slides,
   type Slot,
+  type SlotSchedule,
 } from './slides.ts';

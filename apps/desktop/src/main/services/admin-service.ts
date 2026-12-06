@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import { showingStateAt } from '@menouchat/core';
 import {
+  createAlwaysSchedule,
   DEFAULT_LAYOUT_ID,
   MAIN_DISPLAY_ID,
   SCHEDULE_SCHEMA_VERSION,
@@ -12,6 +14,7 @@ import {
   type LibraryItem,
   type SlideSlot,
   type Slides,
+  type SlotSchedule,
   type UpdateStatus,
 } from '@menouchat/shared';
 
@@ -30,8 +33,10 @@ import {
   saveUploadedFiles,
 } from './slide-files.ts';
 
-/** The admin state has no daily rollover; this only bounds how long a stream sleeps. */
+/** Bounds how long a stream sleeps when no schedule turns sooner. */
 const IDLE_REFRESH_MS = 3_600_000;
+// Waking just after a schedule turns keeps its new phase clear of clock skew.
+const SCHEDULE_MARGIN_MS = 1_000;
 
 export interface AdminServiceDependencies {
   store: Store;
@@ -40,6 +45,7 @@ export interface AdminServiceDependencies {
   /** Full admin addresses on this PC's local network, for the listening port. */
   phoneUrls: (port: number) => string[];
   updateStatus: () => UpdateStatus;
+  now: () => number;
 }
 
 export interface AdminService {
@@ -51,6 +57,7 @@ export interface AdminService {
   /** Shows a library item in a slot; what the slot showed stays in the library. */
   showItem(slot: SlideSlot, itemId: string): Promise<void>;
   setSlideEnabled(slot: SlideSlot, enabled: boolean): Promise<void>;
+  setSlotSchedule(slot: SlideSlot, schedule: SlotSchedule): Promise<void>;
   setSlideInterval(seconds: number): Promise<void>;
   /** Switches the main display to another layout; its options start from the defaults. */
   setLayout(layoutId: LayoutId): Promise<void>;
@@ -78,7 +85,8 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
     });
   }
 
-  async function getState(): Promise<AdminState> {
+  /** The state, and the next instant a slot's schedule turns (`null` for never). */
+  async function readState(): Promise<{ state: AdminState; nextChange: number | null }> {
     const [settings, schedule, slides, displays] = await Promise.all([
       store.settings.read(),
       store.schedule.read(),
@@ -92,9 +100,23 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
       })),
     );
     const main = displays.displays.find((display) => display.id === MAIN_DISPLAY_ID);
-    return {
+    const instant = dependencies.now();
+    let nextChange: number | null = null;
+    const slots = slides.slots
+      .toSorted((a, b) => a.slot - b.slot)
+      .map((slot) => {
+        const showing = showingStateAt(slot.schedule, instant, settings.location.timeZoneId);
+        if (
+          showing.nextChange !== null &&
+          (nextChange === null || showing.nextChange < nextChange)
+        ) {
+          nextChange = showing.nextChange;
+        }
+        return { ...slot, phase: showing.phase };
+      });
+    const state: AdminState = {
       schedule: { titles: schedule.titles, weekday: schedule.weekday, shabbat: schedule.shabbat },
-      slots: slides.slots.toSorted((a, b) => a.slot - b.slot),
+      slots,
       library,
       slideIntervalSec: main?.slideIntervalSec ?? 10,
       layoutId: main?.layoutId ?? DEFAULT_LAYOUT_ID,
@@ -102,6 +124,11 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
       events: settings.events,
       update: dependencies.updateStatus(),
     };
+    return { state, nextChange };
+  }
+
+  async function getState(): Promise<AdminState> {
+    return (await readState()).state;
   }
 
   function findItem(document: Slides, itemId: string): LibraryItem {
@@ -119,7 +146,12 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
       ...document,
       slots: [
         ...document.slots.filter((candidate) => candidate.slot !== slot),
-        { slot, itemId, enabled: previous?.enabled ?? true },
+        {
+          slot,
+          itemId,
+          enabled: previous?.enabled ?? true,
+          schedule: previous?.schedule ?? createAlwaysSchedule(),
+        },
       ],
     };
   }
@@ -146,8 +178,13 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
 
     async *watch(signal) {
       while (!signal.aborted) {
-        yield await getState();
-        await changes.wait(IDLE_REFRESH_MS, signal);
+        const { state, nextChange } = await readState();
+        yield state;
+        const untilChange =
+          nextChange === null
+            ? IDLE_REFRESH_MS
+            : Math.max(nextChange - dependencies.now() + SCHEDULE_MARGIN_MS, SCHEDULE_MARGIN_MS);
+        await changes.wait(Math.min(untilChange, IDLE_REFRESH_MS), signal);
       }
     },
 
@@ -255,6 +292,20 @@ export function createAdminService(dependencies: AdminServiceDependencies): Admi
           ...document,
           slots: document.slots.map((candidate) =>
             candidate.slot === slot ? { ...candidate, enabled } : candidate,
+          ),
+        });
+      }),
+
+    setSlotSchedule: (slot, schedule) =>
+      exclusive(async () => {
+        const document = await store.slides.read();
+        if (!document.slots.some((candidate) => candidate.slot === slot)) {
+          throw new AdminError('NOT_FOUND', `Slot ${String(slot)} is empty`);
+        }
+        await store.slides.write({
+          ...document,
+          slots: document.slots.map((candidate) =>
+            candidate.slot === slot ? { ...candidate, schedule } : candidate,
           ),
         });
       }),

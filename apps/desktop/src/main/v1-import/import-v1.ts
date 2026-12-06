@@ -3,6 +3,7 @@ import { access, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 
 import {
+  createAlwaysSchedule,
   createDefaultDisplays,
   createDefaultSettings,
   MAIN_DISPLAY_ID,
@@ -88,7 +89,12 @@ export async function importV1IfNeeded(
       original: null,
       image: PAGE_FILE,
     });
-    slots.push({ slot: imported.slot, itemId: id, enabled: imported.enabled });
+    slots.push({
+      slot: imported.slot,
+      itemId: id,
+      enabled: imported.enabled,
+      schedule: createAlwaysSchedule(),
+    });
   }
 
   const store = createStore(stagingDirectory, logger);
