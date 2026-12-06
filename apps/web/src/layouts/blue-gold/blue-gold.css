@@ -83,6 +83,21 @@
   justify-content: center;
 }
 
+/* Daf and amud yomi: out in 0.6 s, then in over 0.9 s, with a slight blur on the way. */
+.blue-gold-alternate {
+  filter: blur(3px);
+  transition:
+    opacity 600ms ease-in,
+    filter 600ms ease-in;
+}
+
+.blue-gold-alternate-in {
+  filter: blur(0);
+  transition:
+    opacity 900ms ease-out 600ms,
+    filter 900ms ease-out 600ms;
+}
+
 .blue-gold-tile-label {
   font-size: 20px;
   font-weight: 500;

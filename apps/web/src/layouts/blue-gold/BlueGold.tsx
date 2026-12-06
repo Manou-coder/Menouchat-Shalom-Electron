@@ -140,7 +140,10 @@ function TileText({ text }: { text: string }) {
   );
 }
 
-/** Shows each item in turn in the same place, cross-fading between them. */
+/**
+ * Shows each item in turn in the same place. The old one fades out before the new one fades
+ * in: overlapping, half-transparent texts read as a blur of letters.
+ */
 function Alternating({ items }: { items: { label: string; value: string }[] }) {
   const [index, setIndex] = useState(0);
 
@@ -158,17 +161,20 @@ function Alternating({ items }: { items: { label: string; value: string }[] }) {
 
   return (
     <div className="relative size-full">
-      {items.map((item, position) => (
-        <div
-          key={item.label}
-          aria-hidden={position !== index % items.length}
-          className="blue-gold-tile absolute inset-0 transition-opacity duration-1000 ease-in-out"
-          style={{ opacity: position === index % items.length ? 1 : 0 }}
-        >
-          <div className="blue-gold-tile-label">{item.label}</div>
-          <TileText text={item.value} />
-        </div>
-      ))}
+      {items.map((item, position) => {
+        const shown = position === index % items.length;
+        return (
+          <div
+            key={item.label}
+            aria-hidden={!shown}
+            className={`blue-gold-tile blue-gold-alternate absolute inset-0 ${shown ? 'blue-gold-alternate-in' : ''}`}
+            style={{ opacity: shown ? 1 : 0 }}
+          >
+            <div className="blue-gold-tile-label">{item.label}</div>
+            <TileText text={item.value} />
+          </div>
+        );
+      })}
     </div>
   );
 }
