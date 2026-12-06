@@ -162,6 +162,9 @@ export function SlotScheduleEditor({
       <input
         type="datetime-local"
         dir="ltr"
+        // Without a max, Chromium takes up to six digits for the year, so typing a date
+        // straight through runs the hour into the year.
+        max="9999-12-31T23:59"
         value={draft[key]}
         onChange={(event) => {
           update({ [key]: event.target.value });
