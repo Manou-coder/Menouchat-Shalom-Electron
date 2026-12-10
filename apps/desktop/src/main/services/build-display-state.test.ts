@@ -73,6 +73,32 @@ describe('buildDisplayState', () => {
     expect(some).toContainEqual({ kind: 'roshChodesh', text: 'ראש חודש טבת' });
   });
 
+  it('moves the Hebrew date and the day events to the next day 20 minutes after sunset', () => {
+    // 10 December 2026 in Jerusalem, 30 Kislev 5787: the seventh candle, then the eighth.
+    const noon = buildDisplayState(inputs(), 'main', Date.UTC(2026, 11, 10, 10));
+    const sunset = noon.dailyZmanim.sunset?.instant ?? 0;
+    const eveningSwitch = sunset + 20 * 60_000;
+    expect(noon.validUntil).toBe(eveningSwitch);
+    expect(noon.calendar.hebrewDate).toBe('ל׳ כסלו תשפ״ז');
+    expect(noon.events).toContainEqual({ kind: 'chanukah', day: 7, dayText: 'ז׳', lighting: true });
+
+    const justBefore = buildDisplayState(inputs(), 'main', eveningSwitch - 1);
+    expect(justBefore.calendar.hebrewDate).toBe('ל׳ כסלו תשפ״ז');
+
+    const evening = buildDisplayState(inputs(), 'main', eveningSwitch);
+    expect(evening.date).toEqual({ year: 2026, month: 12, day: 10 });
+    expect(evening.calendar.hebrewDate).toBe('א׳ טבת תשפ״ז');
+    expect(evening.events).toContainEqual({
+      kind: 'chanukah',
+      day: 8,
+      dayText: 'ח׳',
+      lighting: true,
+    });
+    // The day's zmanim stay until midnight, when the next snapshot starts.
+    expect(evening.dailyZmanim).toEqual(noon.dailyZmanim);
+    expect(evening.validUntil).toBe(Date.UTC(2026, 11, 10, 22));
+  });
+
   it("computes the location's day with v1's values and the corrected candle lighting", () => {
     const state = buildDisplayState(inputs(), 'main', FRIDAY_NOON);
     expect(state.date).toEqual({ year: 2026, month: 11, day: 27 });
@@ -93,7 +119,10 @@ describe('buildDisplayState', () => {
   it("switches day at the location's midnight, not the machine's", () => {
     const state = buildDisplayState(inputs(), 'main', Date.UTC(2026, 10, 26, 22, 30));
     expect(state.date).toEqual({ year: 2026, month: 11, day: 27 });
-    expect(new Date(state.validUntil).toISOString()).toBe('2026-11-27T22:00:00.000Z');
+    // 20 minutes after sunset first (16:40 in Jerusalem), then midnight.
+    expect(new Date(state.validUntil).toISOString()).toBe('2026-11-27T15:00:20.867Z');
+    const evening = buildDisplayState(inputs(), 'main', state.validUntil);
+    expect(new Date(evening.validUntil).toISOString()).toBe('2026-11-27T22:00:00.000Z');
   });
 
   it('shows the enabled slots in slot order, as v1 did', () => {
@@ -135,7 +164,13 @@ describe('buildDisplayState', () => {
 
     const afternoon = buildDisplayState(inputs({ slides }), 'main', Date.UTC(2026, 10, 27, 11));
     expect(afternoon.slideshow.pages.map((page) => page.key)).toEqual([`${A}/page-1.jpg`]);
-    expect(new Date(afternoon.validUntil).toISOString()).toBe('2026-11-27T18:00:00.000Z');
+    // 20 minutes after sunset comes before the slot's end.
+    expect(new Date(afternoon.validUntil).toISOString()).toBe('2026-11-27T15:00:20.867Z');
+
+    // 18:00 in Jerusalem, after the evening switch: the slot's end at 20:00 comes next.
+    const evening = buildDisplayState(inputs({ slides }), 'main', Date.UTC(2026, 10, 27, 16));
+    expect(evening.slideshow.pages.map((page) => page.key)).toEqual([`${A}/page-1.jpg`]);
+    expect(new Date(evening.validUntil).toISOString()).toBe('2026-11-27T18:00:00.000Z');
   });
 
   it('rejects unknown displays', () => {
