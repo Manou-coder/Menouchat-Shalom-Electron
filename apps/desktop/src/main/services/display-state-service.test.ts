@@ -67,9 +67,16 @@ describe('display state service', () => {
     const states = service.watch('main', controller.signal);
     await states.next();
 
+    // 20 minutes after sunset (15:00:20 UTC), the Hebrew date moves to the next day.
+    const evening = states.next();
+    await vi.advanceTimersByTimeAsync(5 * 3_600_000 + 30_000);
+    const eveningState = (await evening).value as DisplayState;
+    expect(eveningState.date).toEqual({ year: 2026, month: 11, day: 27 });
+    expect(eveningState.calendar.hebrewDate).toBe('י״ח כסלו תשפ״ז');
+
     const next = states.next();
     // Midnight in Jerusalem is 22:00 UTC; the service wakes just after it.
-    await vi.advanceTimersByTimeAsync(12 * 3_600_000 + 2_000);
+    await vi.advanceTimersByTimeAsync(7 * 3_600_000);
     expect(((await next).value as DisplayState).date).toEqual({ year: 2026, month: 11, day: 28 });
     controller.abort();
   });

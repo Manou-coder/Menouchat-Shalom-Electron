@@ -1,4 +1,13 @@
-import { civilDateAt, computeDay, showingStateAt, startOfNextCivilDate } from '@menouchat/core';
+import {
+  civilDateAt,
+  computeDay,
+  computeDayEvents,
+  computeHebrewCalendarInfo,
+  eveningSwitchAt,
+  nextCivilDate,
+  showingStateAt,
+  startOfNextCivilDate,
+} from '@menouchat/core';
 import {
   libraryFileUrl,
   type DisplayState,
@@ -37,6 +46,12 @@ export function buildDisplayState(
   const date = civilDateAt(instant, location.timeZoneId);
   // The switched-on slots whose schedule shows them now; the snapshot lasts until one turns.
   let validUntil = startOfNextCivilDate(date, location);
+  // From 20 minutes after sunset, the Hebrew date and the day events are the next day's.
+  const eveningSwitch = eveningSwitchAt(date, location);
+  const evening = eveningSwitch !== null && instant >= eveningSwitch;
+  if (eveningSwitch !== null && !evening && eveningSwitch < validUntil) {
+    validUntil = eveningSwitch;
+  }
   const shownSlots = inputs.slides.slots.filter((slot) => {
     if (!slot.enabled) {
       return false;
@@ -51,6 +66,11 @@ export function buildDisplayState(
     candleLightingMinutes: inputs.settings.candleLightingMinutes,
     motzeiShabbatArvitOffsetMinutes: inputs.settings.motzashArvitOffsetMinutes,
   });
+  const hebrewDay = evening ? nextCivilDate(date, location) : date;
+  const hebrewDate = evening
+    ? computeHebrewCalendarInfo(hebrewDay, location).hebrewDate
+    : day.calendar.hebrewDate;
+  const events = evening ? computeDayEvents(hebrewDay, location) : day.events;
   return {
     displayId: display.id,
     layoutId: display.layoutId,
@@ -70,8 +90,8 @@ export function buildDisplayState(
       motzeiShabbatArvit: day.shabbat.motzeiShabbatArvit,
       rabbeinuTam: day.shabbat.rabbeinuTam,
     },
-    calendar: day.calendar,
-    events: day.events.filter((event) => inputs.settings.events[event.kind]),
+    calendar: { ...day.calendar, hebrewDate },
+    events: events.filter((event) => inputs.settings.events[event.kind]),
     slideshow: {
       intervalSec: display.slideIntervalSec,
       // In slot order, as v1 did.

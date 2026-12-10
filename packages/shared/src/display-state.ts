@@ -43,7 +43,7 @@ export const displayStateSchema = z.object({
   timeZoneId: z.string(),
   /** The day this snapshot is for, in the location's time zone. */
   date: z.object({ year: z.number().int(), month: z.number().int(), day: z.number().int() }),
-  /** When a new snapshot replaces this one: the next local day, or a slot's schedule turning. */
+  /** When a new snapshot replaces this one: the next local day, 20 minutes after sunset, or a slot's schedule turning. */
   validUntil: z.number(),
   schedule: scheduleSchema.omit({ schemaVersion: true }),
   dailyZmanim: z.object({
