@@ -21,7 +21,7 @@ import {
   type SlideText,
 } from '@menouchat/shared';
 
-import { FONT_FAMILIES } from './design.ts';
+import { FONT_FAMILIES, FONT_SIZE_LIMITS } from './design.ts';
 
 /** The font, size and colour of some letters, where they differ from their text box. */
 export const LETTER_STYLE = 'letterStyle';
@@ -213,6 +213,33 @@ export function fromEditorDocument(document: DocumentNode): SlideParagraph[] {
       };
     }),
   }));
+}
+
+/** The font sizes in a text; letters without one of their own have `baseSize`. */
+export function letterSizes(editor: Editor, baseSize: number): number[] {
+  return editor.state.doc.children.flatMap((paragraph) =>
+    paragraph.children.map((letters) => letterSize(letters.marks) ?? baseSize),
+  );
+}
+
+/** Makes every letter of a text larger or smaller, in proportion, as one step to undo. */
+export function scaleLetters(editor: Editor, baseSize: number, ratio: number): void {
+  const { state, view } = editor;
+  const type = state.schema.marks[LETTER_STYLE];
+  if (type === undefined) {
+    return;
+  }
+  const change = state.tr;
+  state.doc.descendants((node, position) => {
+    if (node.isText) {
+      const own = node.marks.find((mark) => mark.type === type)?.attrs;
+      // Rounded down, so that no line becomes too long for the width scaled with it.
+      const scaled = Math.floor((letterSize(node.marks) ?? baseSize) * ratio);
+      const fontSize = Math.max(FONT_SIZE_LIMITS.min, scaled);
+      change.addMark(position, position + node.nodeSize, type.create({ ...own, fontSize }));
+    }
+  });
+  view.dispatch(change);
 }
 
 /**

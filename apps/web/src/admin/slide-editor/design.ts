@@ -101,6 +101,45 @@ export function resizeText(text: SlideText, side: 'left' | 'right', by: number):
   });
 }
 
+/** The sizes the schema takes; the letters of a stretched text stay within them. */
+export const FONT_SIZE_LIMITS = { min: 12, max: 400 };
+
+export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+/**
+ * A text box stretched by a corner moved by `by`, in proportion, the opposite corner staying
+ * in place. `letterSizes` are the font sizes in it, which `ratio` applies to as well.
+ */
+export function stretchText(
+  box: { x: number; y: number; width: number; height: number },
+  letterSizes: readonly number[],
+  corner: Corner,
+  by: { x: number; y: number },
+): { ratio: number; x: number; y: number; width: number } {
+  const { x, y, width, height } = box;
+  const fromLeft = corner.endsWith('left');
+  const fromTop = corner.startsWith('top');
+  // How far the corner went along the diagonal, whichever way the pointer strayed.
+  const along =
+    (by.x * (fromLeft ? -width : width) + by.y * (fromTop ? -height : height)) /
+    (width ** 2 + height ** 2);
+  const smallest = Math.max(
+    MIN_TEXT_WIDTH / width,
+    FONT_SIZE_LIMITS.min / Math.min(...letterSizes),
+  );
+  const largest = Math.min(
+    (SLIDE_DESIGN_SIZE.width * 2) / width,
+    FONT_SIZE_LIMITS.max / Math.max(...letterSizes),
+  );
+  const ratio = clamp(1 + along, smallest, largest);
+  return {
+    ratio,
+    x: fromLeft ? x + width * (1 - ratio) : x,
+    y: fromTop ? y + height * (1 - ratio) : y,
+    width: width * ratio,
+  };
+}
+
 /** What is written in a text, one line per paragraph. */
 export function plainText(text: SlideText): string {
   return text.paragraphs

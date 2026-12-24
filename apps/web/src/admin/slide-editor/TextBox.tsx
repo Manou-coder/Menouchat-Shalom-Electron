@@ -1,6 +1,7 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { Move } from 'lucide-react';
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -11,10 +12,38 @@ import {
 
 import { SLIDE_DESIGN_SIZE, strings, type SlideText } from '@menouchat/shared';
 
-import { FONT_FAMILIES, moveText, resizeText, TEXT_LINE_HEIGHT } from './design.ts';
-import { fromEditorDocument, slideTextExtensions, toEditorContent } from './rich-text.ts';
+import {
+  FONT_FAMILIES,
+  isBlank,
+  moveText,
+  resizeText,
+  stretchText,
+  TEXT_LINE_HEIGHT,
+  type Corner,
+} from './design.ts';
+import {
+  fromEditorDocument,
+  letterSizes,
+  scaleLetters,
+  slideTextExtensions,
+  toEditorContent,
+} from './rich-text.ts';
 
-type DragKind = 'move' | 'left' | 'right';
+type DragKind = 'move' | 'left' | 'right' | Corner;
+
+const CORNERS: Record<Corner, string> = {
+  'top-left': '-top-5 -left-5 cursor-nwse-resize',
+  'top-right': '-top-5 -right-5 cursor-nesw-resize',
+  'bottom-left': '-bottom-5 -left-5 cursor-nesw-resize',
+  'bottom-right': '-right-5 -bottom-5 cursor-nwse-resize',
+};
+
+function isCorner(kind: DragKind): kind is Corner {
+  return kind in CORNERS;
+}
+
+/** Below this height, in page pixels, a side has no room for a handle and two corners. */
+const SHORT_FRAME = 72;
 
 /** A press that moves less than this, in page pixels, is a click. */
 const CLICK_TOLERANCE = 4;
@@ -33,8 +62,8 @@ function moveHandlePlace(top: number, height: number, pictureHeight: number): st
 /**
  * A text of the slide, typed and styled in place. It is laid out in the design's own pixels
  * and scaled down as a whole, so its lines wrap the same on every screen. Once selected, its
- * border moves it, or selects all of it when clicked, and the handles on its sides change
- * where lines wrap. The border is thin for a finger: touch screens get a larger handle too.
+ * border moves it, or selects all of it when clicked, the handles on its sides change where
+ * lines wrap, and its corners make the letters larger or smaller. The border is thin for a finger: touch screens get a larger handle too.
  */
 export function TextBox({
   text,
@@ -54,8 +83,16 @@ export function TextBox({
   onChange: (change: Partial<SlideText>) => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ kind: DragKind; pageX: number; pageY: number; from: SlideText }>(null);
+  const drag = useRef<{
+    kind: DragKind;
+    pageX: number;
+    pageY: number;
+    from: SlideText;
+    sizes: number[];
+  }>(null);
   const [height, setHeight] = useState(0);
+  /** While a corner is dragged: the box it makes, shown by scaling the text as it is. */
+  const [stretch, setStretch] = useState<ReturnType<typeof stretchText>>();
   /** Kept through a drag, so that the move handle stays under the finger. */
   const [heldPlace, setHeldPlace] = useState<string>();
 
@@ -102,12 +139,16 @@ export function TextBox({
     };
   }, []);
 
+  const shown = stretch ?? { ratio: 1, x: text.x, y: text.y, width: text.width };
+  const shownHeight = height * shown.ratio * scale;
+
   const place =
     heldPlace ?? moveHandlePlace(text.y * scale, height * scale, SLIDE_DESIGN_SIZE.height * scale);
 
   function startDrag(event: PointerEvent<HTMLElement>, kind: DragKind) {
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { kind, pageX: event.clientX, pageY: event.clientY, from: text };
+    const sizes = letterSizes(editor, text.fontSize);
+    drag.current = { kind, pageX: event.clientX, pageY: event.clientY, from: text, sizes };
     setHeldPlace(place);
   }
 
@@ -115,9 +156,13 @@ export function TextBox({
     if (drag.current === null) {
       return;
     }
-    const { kind, pageX, pageY, from } = drag.current;
+    const { kind, pageX, pageY, from, sizes } = drag.current;
     const x = (event.clientX - pageX) / scale;
     const y = (event.clientY - pageY) / scale;
+    if (isCorner(kind)) {
+      setStretch(stretchText({ ...from, height }, sizes, kind, { x, y }));
+      return;
+    }
     const box =
       kind === 'move'
         ? moveText(from, { x: from.x + x, y: from.y + y })
@@ -133,6 +178,12 @@ export function TextBox({
     drag.current = null;
     setHeldPlace(undefined);
     const moved = Math.hypot(event.clientX - pageX, event.clientY - pageY) > CLICK_TOLERANCE;
+    if (stretch !== undefined) {
+      setStretch(undefined);
+      const { x, y, width } = moveText({ ...text, width: stretch.width }, stretch);
+      onChange({ x, y, width });
+      scaleLetters(editor, text.fontSize, stretch.ratio);
+    }
     if (kind === 'move' && !moved) {
       editor.commands.selectAll();
       editor.view.focus();
@@ -150,6 +201,7 @@ export function TextBox({
         onPointerCancel={() => {
           drag.current = null;
           setHeldPlace(undefined);
+          setStretch(undefined);
         }}
         // Keeps the caret in the text while its frame is dragged.
         onMouseDown={(event) => {
@@ -162,9 +214,17 @@ export function TextBox({
     );
   }
 
-  const sideKnob = (
-    <span className="size-4 rounded-full border-2 border-[#b8892f] bg-white shadow-sm" />
-  );
+  const knobClass = 'border-2 border-[#b8892f] bg-white shadow-sm';
+  const sideKnob = <span className={`h-5 w-2.5 rounded-full ${knobClass}`} />;
+  const cornerKnob = <span className={`size-4 rounded-full ${knobClass}`} />;
+  // A short frame gets one of each, on opposite sides, for fingers not to mix them up.
+  const isShort = shownHeight < SHORT_FRAME;
+  const allCorners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  // Of the two bottom corners, one that is still in the picture.
+  const sizeOnLeft = shown.x + shown.width > SLIDE_DESIGN_SIZE.width && shown.x >= 0;
+  const shortCorner: Corner = sizeOnLeft ? 'bottom-left' : 'bottom-right';
+  const corners = isBlank(text) ? [] : isShort ? [shortCorner] : allCorners;
+  const hasBothSides = !isShort || corners.length === 0;
   const handle = 'top-1/2 grid size-8 -translate-y-1/2 cursor-ew-resize place-items-center';
 
   return (
@@ -172,10 +232,10 @@ export function TextBox({
       dir="ltr"
       className="group absolute"
       style={{
-        left: text.x * scale,
-        top: text.y * scale,
-        width: text.width * scale,
-        height: height * scale,
+        left: shown.x * scale,
+        top: shown.y * scale,
+        width: shown.width * scale,
+        height: shownHeight,
       }}
     >
       <div
@@ -188,7 +248,7 @@ export function TextBox({
         className="slide-text absolute top-0 left-0 origin-top-left"
         style={{
           width: text.width,
-          transform: `scale(${String(scale)})`,
+          transform: `scale(${String(scale * shown.ratio)})`,
           color: text.color,
           fontFamily: `"${FONT_FAMILIES[text.font]}"`,
           fontSize: text.fontSize,
@@ -204,8 +264,13 @@ export function TextBox({
           {grip('move', '-inset-x-4 -bottom-4 h-4 cursor-move')}
           {grip('move', 'inset-y-0 -left-4 w-4 cursor-move')}
           {grip('move', 'inset-y-0 -right-4 w-4 cursor-move')}
-          {grip('left', `${handle} -left-5`, sideKnob)}
-          {grip('right', `${handle} -right-5`, sideKnob)}
+          {(hasBothSides || !sizeOnLeft) && grip('left', `${handle} -left-5`, sideKnob)}
+          {(hasBothSides || sizeOnLeft) && grip('right', `${handle} -right-5`, sideKnob)}
+          {corners.map((corner) => (
+            <Fragment key={corner}>
+              {grip(corner, `grid size-8 place-items-center ${CORNERS[corner]}`, cornerKnob)}
+            </Fragment>
+          ))}
           {grip(
             'move',
             `left-1/2 hidden size-11 -translate-x-1/2 cursor-move place-items-center rounded-full border-2 border-[#b8892f] bg-white text-[#2b2219] shadow-md any-pointer-coarse:grid ${place}`,

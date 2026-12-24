@@ -8,6 +8,8 @@ import {
   fromEditorDocument,
   lettersState,
   LETTER_STYLE,
+  letterSizes,
+  scaleLetters,
   slideTextExtensions,
   styleLetters,
   toEditorContent,
@@ -94,6 +96,19 @@ describe('slide text in the editor', () => {
     styleLetters(text, (commands) => commands.toggleMark('bold'));
     text.view.dispatch(text.state.tr.insertText('שלום'));
     expect(stored(text)[0]?.runs).toEqual([run('שבת '), run('שלום', { bold: true })]);
+  });
+
+  it('scales every letter in proportion, keeping the rest of its style', () => {
+    const text = open({
+      align: 'center',
+      runs: [run('שבת '), run('שלום', { bold: true, fontSize: 160, color: '#9b1b1b' })],
+    });
+    expect(letterSizes(text, 96)).toEqual([96, 160]);
+    scaleLetters(text, 96, 1.5);
+    expect(stored(text)[0]?.runs).toEqual([
+      run('שבת ', { fontSize: 144 }),
+      run('שלום', { bold: true, fontSize: 240, color: '#9b1b1b' }),
+    ]);
   });
 
   it('keeps of pasted text only what a slide can show', () => {

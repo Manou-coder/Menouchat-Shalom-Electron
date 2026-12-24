@@ -9,6 +9,7 @@ import {
   moveText,
   nextFontSize,
   resizeText,
+  stretchText,
   withoutBlankTexts,
 } from './design.ts';
 
@@ -64,6 +65,20 @@ describe('slide design helpers', () => {
     const narrowest = resizeText(text, 'left', 5000);
     expect(slideTextSchema.parse(narrowest)).toEqual(narrowest);
     expect(narrowest.x + narrowest.width).toBe(800);
+  });
+
+  it('stretches from a corner in proportion, the opposite one staying in place', () => {
+    const box = { x: 100, y: 200, width: 800, height: 400 };
+    const larger = stretchText(box, [96], 'bottom-right', { x: 400, y: 200 });
+    expect(larger).toEqual({ ratio: 1.5, x: 100, y: 200, width: 1200 });
+    const smaller = stretchText(box, [96], 'top-left', { x: 400, y: 200 });
+    expect(smaller).toEqual({ ratio: 0.5, x: 500, y: 400, width: 400 });
+  });
+
+  it('stretches no further than the sizes letters can have', () => {
+    const box = { x: 0, y: 0, width: 400, height: 200 };
+    expect(stretchText(box, [48, 200], 'bottom-right', { x: 5000, y: 5000 }).ratio).toBe(2);
+    expect(stretchText(box, [24, 200], 'bottom-right', { x: -5000, y: -5000 }).ratio).toBe(0.5);
   });
 
   it('steps through the sizes offered, from any size', () => {
