@@ -59,15 +59,21 @@ const DESIGN = {
   texts: [
     {
       id: 'title',
-      text: 'מזל טוב',
       x: 100,
       y: 80,
       width: 1500,
       fontSize: 120,
       font: 'frank-ruhl-libre',
       color: '#9b1b1b',
-      bold: true,
-      align: 'center',
+      paragraphs: [
+        {
+          align: 'center',
+          runs: [
+            { text: 'מזל ', bold: true, italic: false, underline: false },
+            { text: 'טוב', bold: false, italic: false, underline: true, color: '#12306a' },
+          ],
+        },
+      ],
     },
   ],
 };

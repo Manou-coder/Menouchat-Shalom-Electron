@@ -1,16 +1,14 @@
-import type Konva from 'konva';
-import { AlignCenter, AlignLeft, AlignRight, Plus, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Dialog, FileTrigger, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { Image as KonvaImage, Layer, Stage, Text, Transformer } from 'react-konva';
+import type { Editor as TextEditor } from '@tiptap/react';
+import { Redo2, Undo2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 
 import {
-  MAX_SLIDE_TEXT_LENGTH,
   MAX_SLIDE_TEXTS,
   SLIDE_DESIGN_SIZE,
   SLIDE_FONTS,
   TEMPLATE_UPLOAD_FIELDS,
-  slideFontSchema,
   strings,
   type SlideDesign,
   type SlideText,
@@ -23,27 +21,30 @@ import { errorMessage } from '../errors.ts';
 import { ErrorMessage } from '../ui/Card.tsx';
 import { itemBackgroundUrl, type TemplateItem } from '../pictures/library.ts';
 import { LibraryPicker } from '../pictures/LibraryPicker.tsx';
-import { SelectInput, TextInput, Toggle } from '../ui/fields.tsx';
+import { SmallDialog } from '../pictures/SmallDialog.tsx';
+import { TextInput } from '../ui/fields.tsx';
+import { BackgroundPanel } from './BackgroundPanel.tsx';
+import { backgroundTextColor, renderBackground, type BackgroundId } from './backgrounds.ts';
 import {
-  BACKGROUND_IDS,
-  backgroundTextColor,
-  renderBackground,
-  type BackgroundId,
-} from './backgrounds.ts';
-import {
-  COLOR_SWATCHES,
   coverCrop,
   createText,
   designTitle,
+  duplicateText,
+  plainText,
   FONT_FAMILIES,
-  FONT_SIZE_RANGE,
+  isBlank,
+  withoutBlankTexts,
 } from './design.ts';
+import { amend, record, redo, startHistory, undo, type StepGroup } from './history.ts';
+import { renderSlide } from './render-slide.ts';
+import { spaceEvenly } from './spacing.ts';
+import { SlideToolbar } from './SlideToolbar.tsx';
+import { TextBox } from './TextBox.tsx';
+import { TextToolbar } from './TextToolbar.tsx';
+import { ToolButton } from './ToolButton.tsx';
 import './slide-editor.css';
 
 const labels = strings.admin.editor;
-
-/** Pictures a user may pick as a background; the server keeps them with the template. */
-const BACKGROUND_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 type Background =
   | { kind: 'builtin'; id: BackgroundId }
@@ -114,7 +115,7 @@ function useBackgroundImage(background: Background) {
   return { image, failed };
 }
 
-/** True once every editor font has loaded, so the canvas measures text with the right font. */
+/** True once every editor font has loaded, so the texts are laid out and drawn with them. */
 function useFontsReady(): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -136,7 +137,7 @@ function useFontsReady(): boolean {
   return ready;
 }
 
-/** The width available to the canvas, followed as the window resizes. */
+/** The width available to the picture, followed as the window resizes. */
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
@@ -156,128 +157,74 @@ function useWidth<T extends HTMLElement>() {
   return { ref, width };
 }
 
-function firstLine(text: string): string | undefined {
-  const line = text.split('\n')[0]?.trim();
-  return line === '' ? undefined : line;
+const MAX_NAME_LENGTH = 100;
+
+const HINT_SEEN = 'menouchat.editor-hint-seen';
+
+/** Whether this device opens the editor for the first time: only then is its hint shown. */
+function useFirstTime(): boolean {
+  const [isFirst] = useState(() => {
+    try {
+      return localStorage.getItem(HINT_SEEN) === null;
+    } catch {
+      // Storage turned off: better the hint every time than never.
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(HINT_SEEN, 'yes');
+    } catch {
+      // Shown again next time.
+    }
+  }, []);
+  return isFirst;
 }
 
-function TextControls({
-  text,
-  onChange,
+/** What undoing goes back to. */
+interface Slide {
+  background: Background;
+  texts: readonly SlideText[];
+}
+
+function isSameSlide(a: Slide, b: Slide): boolean {
+  return a.background === b.background && JSON.stringify(a.texts) === JSON.stringify(b.texts);
+}
+
+/** Letters typed with shorter pauses than this, in milliseconds, are undone together. */
+const TYPING_PAUSE = 1000;
+
+/** When a change is made; only ever read from the handler of an event. */
+function timeOfChange(): number {
+  return performance.now();
+}
+
+/** Two clicks this close, in milliseconds and in page pixels, are a double-click. */
+const DOUBLE_CLICK = { time: 400, distance: 24 };
+
+/** The background, covering the slide; the saved picture is drawn from it too. */
+function BackgroundCanvas({
+  image,
+  ref,
 }: {
-  text: SlideText;
-  onChange: (text: SlideText) => void;
+  image: HTMLImageElement;
+  ref: RefObject<HTMLCanvasElement | null>;
 }) {
-  const alignIcons = { right: AlignRight, center: AlignCenter, left: AlignLeft } as const;
-  return (
-    <div className="grid gap-4">
-      <label className="grid gap-1">
-        <span className="text-sm font-medium text-text-muted">{labels.text}</span>
-        <textarea
-          dir="auto"
-          rows={3}
-          maxLength={MAX_SLIDE_TEXT_LENGTH}
-          value={text.text}
-          onChange={(event) => {
-            onChange({ ...text, text: event.target.value });
-          }}
-          className="min-h-20 w-full rounded-xl border border-border bg-surface px-3 py-2 text-lg shadow-xs outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-focus/40"
-        />
-      </label>
-
-      <SelectInput
-        label={labels.font}
-        value={text.font}
-        options={SLIDE_FONTS.map((font) => ({ value: font, label: labels.fonts[font] }))}
-        onChange={(value) => {
-          const font = slideFontSchema.safeParse(value);
-          if (font.success) {
-            onChange({ ...text, font: font.data });
-          }
-        }}
-      />
-
-      <label className="grid gap-1">
-        <span className="text-sm font-medium text-text-muted">
-          {labels.size}: <span dir="ltr">{text.fontSize}</span>
-        </span>
-        <input
-          type="range"
-          min={FONT_SIZE_RANGE.min}
-          max={FONT_SIZE_RANGE.max}
-          step={FONT_SIZE_RANGE.step}
-          value={text.fontSize}
-          onChange={(event) => {
-            onChange({ ...text, fontSize: event.target.valueAsNumber });
-          }}
-          className="h-11 w-full accent-accent"
-        />
-      </label>
-
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium text-text-muted">{labels.color}</legend>
-        <div className="flex flex-wrap items-center gap-2">
-          {COLOR_SWATCHES.map((color) => (
-            <button
-              key={color}
-              type="button"
-              aria-label={color}
-              aria-pressed={text.color.toLowerCase() === color}
-              onClick={() => {
-                onChange({ ...text, color });
-              }}
-              className="size-11 rounded-full border-2 border-border shadow-xs focus-visible:outline-3 focus-visible:outline-focus aria-pressed:ring-3 aria-pressed:ring-focus"
-              style={{ backgroundColor: color }}
-            />
-          ))}
-          <input
-            type="color"
-            aria-label={labels.color}
-            value={text.color}
-            onChange={(event) => {
-              onChange({ ...text, color: event.target.value });
-            }}
-            className="h-11 w-14 cursor-pointer rounded-lg border border-border bg-surface"
-          />
-        </div>
-      </fieldset>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Toggle
-          label={labels.bold}
-          isSelected={text.bold}
-          onChange={(bold) => {
-            onChange({ ...text, bold });
-          }}
-        />
-        <div role="group" aria-label={labels.align} className="flex gap-1">
-          {(['right', 'center', 'left'] as const).map((align) => {
-            const Icon = alignIcons[align];
-            return (
-              <button
-                key={align}
-                type="button"
-                aria-label={labels.aligns[align]}
-                aria-pressed={text.align === align}
-                onClick={() => {
-                  onChange({ ...text, align });
-                }}
-                className="grid size-11 place-items-center rounded-xl border border-border bg-surface text-text focus-visible:outline-3 focus-visible:outline-focus aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-              >
-                <Icon aria-hidden className="size-5" />
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
+  const { width, height } = SLIDE_DESIGN_SIZE;
+  useEffect(() => {
+    const crop = coverCrop({ width: image.naturalWidth, height: image.naturalHeight });
+    const context = ref.current?.getContext('2d');
+    context?.clearRect(0, 0, width, height);
+    context?.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  }, [image, ref, width, height]);
+  return <canvas ref={ref} width={width} height={height} className="absolute inset-0 size-full" />;
 }
 
 /**
- * Makes a template from a background and texts the user places on it: drag a text to move it,
- * pull its side handles to change where it wraps, and style it in the panel. The result is
- * saved as a template, with the design kept so it can be edited again; slots showing it follow.
+ * Makes a template from a background and texts the user writes on it, as in Word: click a text
+ * and type in place, double-click an empty spot for a new one, drag its frame to move it, and
+ * style the selected words from the bar above the picture. The result is saved as a template,
+ * with the design kept so it can be edited again; slots showing it follow.
  */
 function Editor({
   template,
@@ -298,115 +245,201 @@ function Editor({
   const startingItem = template ?? startFrom;
   const savedBackground = startingItem === undefined ? undefined : itemBackgroundUrl(startingItem);
 
-  const [background, setBackground] = useState<Background>(() =>
-    savedBackground === undefined
-      ? { kind: 'builtin', id: 'parchment' }
-      : { kind: 'saved', url: savedBackground },
+  const [history, setHistory] = useState(() =>
+    startHistory<Slide>({
+      background:
+        savedBackground === undefined
+          ? { kind: 'builtin', id: 'parchment' }
+          : { kind: 'saved', url: savedBackground },
+      texts: template?.design.texts ?? [createText([], backgroundTextColor('parchment'))],
+    }),
   );
-  const [texts, setTexts] = useState<SlideText[]>(
-    () => template?.design.texts ?? [createText([], backgroundTextColor('parchment'))],
-  );
-  const [selectedId, setSelectedId] = useState<string | undefined>(texts[0]?.id);
-  const [name, setName] = useState(template?.name ?? startFrom?.name ?? '');
+  const { background, texts } = history.present;
+  /** The text being edited, and its editor for the bar above the picture. */
+  const [selected, setSelected] = useState<{ id: string; editor: TextEditor }>();
+  /** The text just added, which takes the caret as it appears. */
+  const [addedId, setAddedId] = useState<string>();
+  /** How tall each text's lines are, by id, as its box measures them. */
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  /** While a new template is given its name, before it is saved. */
+  const [name, setName] = useState<string>();
+  const [choosingBackground, setChoosingBackground] = useState(false);
   const [pickingBackground, setPickingBackground] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
   const { image, failed } = useBackgroundImage(background);
   const fontsReady = useFontsReady();
-  const { ref: frameRef, width } = useWidth<HTMLDivElement>();
-  const stageRef = useRef<Konva.Stage>(null);
-  const transformerRef = useRef<Konva.Transformer>(null);
-  const textNodes = useRef(new Map<string, Konva.Text>());
+  const isFirstTime = useFirstTime();
+  const { ref: surfaceRef, width } = useWidth<HTMLDivElement>();
+  const backgroundRef = useRef<HTMLCanvasElement>(null);
+  const lastClick = useRef({ time: 0, x: 0, y: 0 });
 
   const scale = width / SLIDE_DESIGN_SIZE.width;
-  const selected = texts.find((text) => text.id === selectedId);
+  const selectedText = texts.find((text) => text.id === selected?.id);
   const newTextColor =
     background.kind === 'builtin' ? backgroundTextColor(background.id) : '#ffffff';
 
-  // After every render: when the layer is drawn again (fonts loaded, picture changed), the
-  // handles must be put back on the selected text, which a narrower list of triggers missed.
-  useEffect(() => {
-    const node = selectedId === undefined ? undefined : textNodes.current.get(selectedId);
-    const handles = transformerRef.current;
-    if (handles !== null && handles.nodes()[0] !== node) {
-      handles.nodes(node === undefined ? [] : [node]);
-    }
-  });
+  const boxes = texts
+    .filter((text) => !isBlank(text))
+    .map((text) => ({ ...text, height: heights[text.id] ?? 0 }));
+  const evenHeights = spaceEvenly(boxes);
 
-  function update(next: SlideText) {
-    setTexts(texts.map((text) => (text.id === next.id ? next : text)));
+  function edit(change: (slide: Slide) => Slide, group?: StepGroup) {
+    const at = timeOfChange();
+    setHistory((current) => record(current, change(current.present), at, group));
   }
 
-  /** Texts still in the old background's colour follow the new one, staying readable. */
+  function setBackground(next: Background) {
+    edit((slide) => ({ ...slide, background: next }));
+  }
+
+  function update(id: string, change: Partial<SlideText>, group?: StepGroup) {
+    const old = texts.find((text) => text.id === id);
+    const isTyping =
+      old !== undefined &&
+      change.paragraphs !== undefined &&
+      plainText({ ...old, ...change }) !== plainText(old);
+    const typing = { name: `typing-${id}`, pause: TYPING_PAUSE };
+    edit(
+      (slide) => ({
+        ...slide,
+        texts: slide.texts.map((text) => (text.id === id ? { ...text, ...change } : text)),
+      }),
+      group ?? (isTyping ? typing : undefined),
+    );
+  }
+
+  /** Goes to another step of the history; a text that is not in it cannot stay selected. */
+  function travel(to: typeof undo) {
+    const next = to(history);
+    setHistory(next);
+    setAddedId(undefined);
+    if (!next.present.texts.some((text) => text.id === selected?.id)) {
+      setSelected(undefined);
+    }
+  }
+
+  // On the whole window: once a text is removed, nothing in the editor has the focus.
+  useEffect(() => {
+    const followShortcut = (event: KeyboardEvent) => {
+      // The name field undoes its own typing.
+      if (!(event.ctrlKey || event.metaKey) || event.target instanceof HTMLInputElement) {
+        return;
+      }
+      // By the key's place, as a Hebrew keyboard has other letters on it.
+      if (event.code === 'KeyZ' || event.code === 'KeyY') {
+        event.preventDefault();
+        travel(event.code === 'KeyY' || event.shiftKey ? redo : undo);
+      }
+    };
+    window.addEventListener('keydown', followShortcut);
+    return () => {
+      window.removeEventListener('keydown', followShortcut);
+    };
+  });
+
+  /** Leaving a text drops it when nothing was written in it. */
+  function select(next: { id: string; editor: TextEditor } | undefined) {
+    setHistory((current) => {
+      const { present } = current;
+      const kept = present.texts.filter((text) => text.id === next?.id || !isBlank(text));
+      return kept.length === present.texts.length
+        ? current
+        : amend(current, { ...present, texts: kept }, isSameSlide);
+    });
+    setSelected(next);
+  }
+
+  /** Letters still in the old background's colour follow the new one, staying readable. */
   function chooseBuiltinBackground(id: BackgroundId) {
     const color = backgroundTextColor(id);
-    setTexts(texts.map((text) => (text.color === newTextColor ? { ...text, color } : text)));
-    setBackground({ kind: 'builtin', id });
+    edit((slide) => ({
+      background: { kind: 'builtin', id },
+      texts: slide.texts.map((text) => (text.color === newTextColor ? { ...text, color } : text)),
+    }));
+  }
+
+  function spaceTexts() {
+    if (boxes.every(({ id, y }) => Math.abs((evenHeights.get(id) ?? y) - y) < 0.5)) {
+      return;
+    }
+    edit((slide) => ({
+      ...slide,
+      texts: slide.texts.map((text) => ({ ...text, y: evenHeights.get(text.id) ?? text.y })),
+    }));
   }
 
   function removeText(id: string) {
-    setTexts(texts.filter((text) => text.id !== id));
-    if (selectedId === id) {
-      setSelectedId(undefined);
+    edit((slide) => ({ ...slide, texts: slide.texts.filter((text) => text.id !== id) }));
+    setSelected(undefined);
+  }
+
+  /** Adds the text `make` gives from those already there, unless the slide is full. */
+  function insert(make: (existing: readonly SlideText[]) => SlideText) {
+    const kept = withoutBlankTexts(texts);
+    if (kept.length >= MAX_SLIDE_TEXTS) {
+      return;
     }
+    const text = make(kept);
+    // At once, so that the new text takes the caret within the click (see TextBox).
+    flushSync(() => {
+      setSelected(undefined);
+      edit((slide) => ({ ...slide, texts: [...kept, text] }));
+      setAddedId(text.id);
+    });
   }
 
-  // Delete or Backspace removes the selected text, unless a field is being typed in.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target;
-      const typing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-      if (
-        (event.key === 'Delete' || event.key === 'Backspace') &&
-        !typing &&
-        selectedId !== undefined
-      ) {
-        event.preventDefault();
-        setTexts((current) => current.filter((text) => text.id !== selectedId));
-        setSelectedId(undefined);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [selectedId]);
-
-  function addText() {
-    const text = createText(texts, newTextColor);
-    setTexts([...texts, text]);
-    setSelectedId(text.id);
+  function addText(centre?: { x: number; y: number }) {
+    insert((existing) => createText(existing, newTextColor, centre));
   }
 
-  async function save() {
-    const stage = stageRef.current;
-    if (stage === null || scale === 0) {
+  /** Told apart here because phones do not send `dblclick` reliably. */
+  function clickEmptySpot(event: MouseEvent<HTMLElement>) {
+    const previous = lastClick.current;
+    const click = { time: event.timeStamp, x: event.clientX, y: event.clientY };
+    lastClick.current = click;
+    if (
+      click.time - previous.time > DOUBLE_CLICK.time ||
+      Math.hypot(click.x - previous.x, click.y - previous.y) > DOUBLE_CLICK.distance
+    ) {
+      return;
+    }
+    const picture = event.currentTarget.getBoundingClientRect();
+    addText({ x: (click.x - picture.left) / scale, y: (click.y - picture.top) / scale });
+  }
+
+  /** A new template is named first; one that has a name keeps it. */
+  function startSaving() {
+    if (template !== undefined) {
+      void save(template.name);
+      return;
+    }
+    const written = withoutBlankTexts(texts);
+    setError(undefined);
+    setName(
+      written.length === 0 && startFrom !== undefined
+        ? startFrom.name
+        : designTitle({ texts: written }).slice(0, MAX_NAME_LENGTH),
+    );
+  }
+
+  async function save(as: string) {
+    const surface = surfaceRef.current;
+    const picture = backgroundRef.current;
+    if (surface === null || picture === null) {
       return;
     }
     setSaving(true);
     setError(undefined);
     try {
-      // The handles must not end up in the picture. Hidden on the node itself, at once:
-      // waiting for a re-render would need an animation frame, which a hidden page never gets.
-      const handles = transformerRef.current;
-      handles?.visible(false);
-      const dataUrl = stage.toDataURL({
-        mimeType: 'image/jpeg',
-        quality: 0.9,
-        pixelRatio: 1 / scale,
-      });
-      handles?.visible(true);
-      const rendered = await (await fetch(dataUrl)).blob();
-      const design: SlideDesign = { texts };
+      const rendered = await renderSlide(picture, surface);
+      const design: SlideDesign = { texts: withoutBlankTexts(texts) };
       const form = new FormData();
       if (template !== undefined) {
         form.set(TEMPLATE_UPLOAD_FIELDS.id, template.id);
       }
-      // Without a name, the template is named after its first line of text.
-      form.set(TEMPLATE_UPLOAD_FIELDS.name, name.trim() === '' ? designTitle(design) : name.trim());
+      form.set(TEMPLATE_UPLOAD_FIELDS.name, as.trim() === '' ? designTitle(design) : as.trim());
       form.set(TEMPLATE_UPLOAD_FIELDS.background, await backgroundFile(background));
       form.set(TEMPLATE_UPLOAD_FIELDS.image, rendered, 'page-1.jpg');
       form.set(TEMPLATE_UPLOAD_FIELDS.design, JSON.stringify(design));
@@ -418,235 +451,178 @@ function Editor({
     }
   }
 
-  const deselectOnEmpty = (event: Konva.KonvaEventObject<Event>) => {
-    if (event.target === event.target.getStage() || event.target.name() === 'background') {
-      setSelectedId(undefined);
-    }
-  };
-
   return (
     <Dialog className="flex h-full flex-col outline-none">
-      <div className="flex items-center gap-3 border-b border-border/70 px-4 py-3">
-        <Heading slot="title" className="flex-1 text-lg font-semibold">
-          {template === undefined ? labels.newTemplate : labels.editTemplate}
-        </Heading>
-        <Button variant="icon" aria-label={labels.cancel} onPress={onClose} isDisabled={saving}>
+      <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3">
+        <Button variant="icon" aria-label={labels.close} onPress={onClose} isDisabled={saving}>
           <X aria-hidden className="mx-auto size-5" />
         </Button>
-      </div>
-
-      <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto p-4 lg:grid-cols-[1fr_22rem]">
-        {/*
-          On a phone the columns stack and this one dissolves into the scrolling grid, so the
-          picture can stay at the top while the settings under it scroll.
-        */}
-        <div className="grid content-start gap-4 max-lg:contents">
-          <div className="sticky top-0 z-10 bg-background pb-1 lg:static lg:pb-0">
-            <div ref={frameRef} className="w-full overflow-hidden rounded-xl bg-black shadow-sm">
-              {width > 0 && (
-                <Stage
-                  ref={stageRef}
-                  width={width}
-                  height={SLIDE_DESIGN_SIZE.height * scale}
-                  scaleX={scale}
-                  scaleY={scale}
-                  onMouseDown={deselectOnEmpty}
-                  onTouchStart={deselectOnEmpty}
-                  aria-label={labels.canvasLabel}
-                >
-                  {/* Remounted once the fonts load, so Konva measures the texts again. */}
-                  <Layer key={fontsReady ? 'fonts-ready' : 'fonts-loading'}>
-                    {image !== undefined && (
-                      <KonvaImage
-                        name="background"
-                        image={image}
-                        width={SLIDE_DESIGN_SIZE.width}
-                        height={SLIDE_DESIGN_SIZE.height}
-                        crop={coverCrop({ width: image.naturalWidth, height: image.naturalHeight })}
-                      />
-                    )}
-                    {texts.map((text) => (
-                      <Text
-                        key={text.id}
-                        ref={(node) => {
-                          if (node === null) {
-                            textNodes.current.delete(text.id);
-                          } else {
-                            textNodes.current.set(text.id, node);
-                          }
-                        }}
-                        text={text.text}
-                        x={text.x}
-                        y={text.y}
-                        width={text.width}
-                        fontSize={text.fontSize}
-                        fontFamily={FONT_FAMILIES[text.font]}
-                        fontStyle={text.bold ? 'bold' : 'normal'}
-                        fill={text.color}
-                        align={text.align}
-                        direction="rtl"
-                        lineHeight={1.2}
-                        wrap="word"
-                        draggable
-                        onMouseDown={() => {
-                          setSelectedId(text.id);
-                        }}
-                        onTouchStart={() => {
-                          setSelectedId(text.id);
-                        }}
-                        onDragEnd={(event) => {
-                          update({ ...text, x: event.target.x(), y: event.target.y() });
-                        }}
-                        onTransform={(event) => {
-                          // Side handles change where lines wrap, never stretch the letters.
-                          const node = event.target;
-                          node.setAttrs({
-                            width: Math.max(40, node.width() * node.scaleX()),
-                            scaleX: 1,
-                          });
-                        }}
-                        onTransformEnd={(event) => {
-                          const node = event.target;
-                          update({ ...text, x: node.x(), y: node.y(), width: node.width() });
-                        }}
-                      />
-                    ))}
-                    {selected !== undefined && (
-                      <Transformer
-                        ref={transformerRef}
-                        enabledAnchors={['middle-left', 'middle-right']}
-                        rotateEnabled={false}
-                        // Smaller on a phone, where the picture itself is small.
-                        anchorSize={width < 500 ? 16 : 28}
-                        anchorCornerRadius={width < 500 ? 8 : 14}
-                        anchorStroke="#b8892f"
-                        borderStroke="#d6a64d"
-                        borderStrokeWidth={2}
-                        boundBoxFunc={(previous, next) =>
-                          next.width < 40 * scale ? previous : next
-                        }
-                      />
-                    )}
-                  </Layer>
-                </Stage>
-              )}
-            </div>
-          </div>
-          <p className="text-sm text-text-muted">{labels.selectHint}</p>
-
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-medium text-text-muted">
-              {labels.background}
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {BACKGROUND_IDS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={background.kind === 'builtin' && background.id === id}
-                  onClick={() => {
-                    chooseBuiltinBackground(id);
-                  }}
-                  className="min-h-11 rounded-xl border border-border bg-surface px-4 font-medium shadow-sm focus-visible:outline-3 focus-visible:outline-focus aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-                >
-                  {labels.backgrounds[id]}
-                </button>
-              ))}
-              <FileTrigger
-                acceptedFileTypes={BACKGROUND_TYPES}
-                onSelect={(files) => {
-                  const file = files?.[0];
-                  if (file !== undefined) {
-                    setBackground({ kind: 'file', file });
-                  }
-                }}
-              >
-                <Button variant="secondary">{labels.ownImage}</Button>
-              </FileTrigger>
-              <Button
-                variant="secondary"
-                onPress={() => {
-                  setPickingBackground(true);
-                }}
-              >
-                {labels.fromLibrary}
-              </Button>
-            </div>
-            {failed && <ErrorMessage message={labels.backgroundFailed} />}
-          </fieldset>
-        </div>
-
-        <div className="grid content-start gap-4">
-          <TextInput
-            label={labels.name}
-            placeholder={labels.namePlaceholder}
-            maxLength={100}
-            value={name}
-            onChange={setName}
-          />
-          <div className="flex flex-wrap gap-2">
-            {texts.map((text) => {
-              const name = firstLine(text.text) ?? labels.newText;
-              const isSelected = text.id === selectedId;
-              return (
-                <span
-                  key={text.id}
-                  className={`flex max-w-full items-center rounded-xl border ${isSelected ? 'border-accent bg-accent-soft' : 'border-border bg-surface'}`}
-                >
-                  <button
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      setSelectedId(text.id);
-                    }}
-                    className="min-h-11 min-w-0 truncate rounded-xl ps-3 pe-1 focus-visible:outline-3 focus-visible:outline-focus"
-                  >
-                    <bdi>{name}</bdi>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={labels.removeNamed(name)}
-                    onClick={() => {
-                      removeText(text.id);
-                    }}
-                    className="grid size-11 shrink-0 place-items-center rounded-xl text-text-muted hover:text-danger focus-visible:outline-3 focus-visible:outline-focus"
-                  >
-                    <X aria-hidden className="size-4" />
-                  </button>
-                </span>
-              );
-            })}
-            <Button
-              variant="secondary"
-              onPress={addText}
-              isDisabled={texts.length >= MAX_SLIDE_TEXTS}
-            >
-              <span className="flex items-center gap-2">
-                <Plus aria-hidden className="size-5" />
-                {labels.addText}
-              </span>
-            </Button>
-          </div>
-          {texts.length >= MAX_SLIDE_TEXTS && (
-            <p className="text-sm text-text-muted">{labels.tooManyTexts(MAX_SLIDE_TEXTS)}</p>
-          )}
-          {selected === undefined ? (
-            texts.length === 0 && <p className="text-text-muted">{labels.noText}</p>
-          ) : (
-            <TextControls text={selected} onChange={update} />
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 border-t border-border/70 px-4 py-3">
-        <Button onPress={() => void save()} isDisabled={saving || image === undefined}>
+        <Heading slot="title" className="min-w-0 flex-1 truncate font-semibold sm:text-lg">
+          {template === undefined ? labels.newTemplate : labels.editTemplate}
+        </Heading>
+        <ToolButton
+          label={labels.undo}
+          disabled={history.past.length === 0}
+          onPress={() => {
+            travel(undo);
+          }}
+        >
+          <Undo2 aria-hidden className="size-5" />
+        </ToolButton>
+        <ToolButton
+          label={labels.redo}
+          disabled={history.future.length === 0}
+          onPress={() => {
+            travel(redo);
+          }}
+        >
+          <Redo2 aria-hidden className="size-5" />
+        </ToolButton>
+        <Button onPress={startSaving} isDisabled={saving || image === undefined || !fontsReady}>
           {saving ? labels.saving : labels.save}
         </Button>
-        <Button variant="secondary" onPress={onClose} isDisabled={saving}>
-          {labels.cancel}
-        </Button>
-        <ErrorMessage message={error} />
       </div>
+
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        onPointerDown={(event) => {
+          // The empty space under the picture, where a finger lands to be done with a text.
+          if (event.target === event.currentTarget) {
+            select(undefined);
+          }
+        }}
+      >
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
+          {selected === undefined || selectedText === undefined ? (
+            <SlideToolbar
+              onAddText={
+                texts.length < MAX_SLIDE_TEXTS
+                  ? () => {
+                      addText();
+                    }
+                  : undefined
+              }
+              isChoosingBackground={choosingBackground}
+              onChooseBackground={() => {
+                setChoosingBackground((open) => !open);
+              }}
+              onSpaceEvenly={evenHeights.size > 0 ? spaceTexts : undefined}
+            />
+          ) : (
+            <TextToolbar key={selected.id} text={selectedText} editor={selected.editor} />
+          )}
+          {selectedText === undefined && choosingBackground && (
+            <BackgroundPanel
+              chosen={background.kind === 'builtin' ? background.id : undefined}
+              onChoose={chooseBuiltinBackground}
+              onChooseFile={(file) => {
+                setBackground({ kind: 'file', file });
+              }}
+              onOpenLibrary={() => {
+                setPickingBackground(true);
+              }}
+            />
+          )}
+          {/* Clipped, not hidden: focusing a text near the edge must not scroll the picture. */}
+          <div
+            ref={surfaceRef}
+            role="group"
+            aria-label={labels.canvasLabel}
+            className="relative mx-auto aspect-[1782/840] w-full max-w-[calc(60dvh*1782/840)] touch-manipulation overflow-clip rounded-xl bg-black shadow-sm"
+          >
+            {image !== undefined && <BackgroundCanvas ref={backgroundRef} image={image} />}
+            {/* Texts can also be added from the bar, which the keyboard reaches. */}
+            <div
+              className="absolute inset-0"
+              onPointerDown={() => {
+                select(undefined);
+              }}
+              onClick={clickEmptySpot}
+            />
+            {/* Not before their fonts: the first size measured would be the wrong one. */}
+            {fontsReady &&
+              width > 0 &&
+              texts.map((text) => (
+                <TextBox
+                  key={text.id}
+                  text={text}
+                  height={heights[text.id] ?? 0}
+                  others={boxes.filter((other) => other.id !== text.id)}
+                  onHeight={(height) => {
+                    setHeights((current) => ({ ...current, [text.id]: height }));
+                  }}
+                  scale={scale}
+                  isSelected={text.id === selected?.id}
+                  startTyping={text.id === addedId}
+                  onSelect={(editor) => {
+                    select({ id: text.id, editor });
+                  }}
+                  onChange={(change, group) => {
+                    update(text.id, change, group);
+                  }}
+                  onDuplicate={
+                    isBlank(text) || texts.length >= MAX_SLIDE_TEXTS
+                      ? undefined
+                      : () => {
+                          insert(() => duplicateText(text));
+                        }
+                  }
+                  onRemove={() => {
+                    removeText(text.id);
+                  }}
+                />
+              ))}
+          </div>
+          {failed && <ErrorMessage message={labels.backgroundFailed} />}
+          {name === undefined && <ErrorMessage message={error} />}
+          {texts.length >= MAX_SLIDE_TEXTS ? (
+            <p className="text-sm text-text-muted">{labels.tooManyTexts(MAX_SLIDE_TEXTS)}</p>
+          ) : (
+            isFirstTime && <p className="text-sm text-text-muted">{labels.selectHint}</p>
+          )}
+        </div>
+      </div>
+      {name !== undefined && (
+        <SmallDialog
+          title={labels.nameTitle}
+          onClose={() => {
+            if (!saving) {
+              setName(undefined);
+            }
+          }}
+        >
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save(name);
+            }}
+          >
+            <TextInput
+              label={labels.name}
+              placeholder={labels.namePlaceholder}
+              maxLength={MAX_NAME_LENGTH}
+              value={name}
+              onChange={setName}
+            />
+            <ErrorMessage message={error} />
+            <div className="flex gap-2">
+              <Button type="submit" isDisabled={saving}>
+                {saving ? labels.saving : labels.save}
+              </Button>
+              <Button
+                variant="secondary"
+                isDisabled={saving}
+                onPress={() => {
+                  setName(undefined);
+                }}
+              >
+                {labels.cancel}
+              </Button>
+            </div>
+          </form>
+        </SmallDialog>
+      )}
       {pickingBackground && (
         <ModalOverlay
           isOpen
