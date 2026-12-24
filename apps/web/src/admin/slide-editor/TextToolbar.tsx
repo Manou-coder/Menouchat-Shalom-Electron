@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import { SLIDE_FONTS, slideFontSchema, strings, type SlideText } from '@menouchat/shared';
 
 import { COLOR_SWATCHES, FONT_SIZES, nextFontSize } from './design.ts';
-import { LETTER_STYLE, styleLetters, type LetterStyle } from './rich-text.ts';
+import { LETTER_STYLE, lettersState, styleLetters, type LetterStyle } from './rich-text.ts';
 
 const labels = strings.admin.editor;
 
@@ -86,10 +86,7 @@ export function TextToolbar({
       current === null
         ? null
         : {
-            style: current.getAttributes(LETTER_STYLE) as LetterStyle,
-            bold: current.isActive('bold'),
-            italic: current.isActive('italic'),
-            underline: current.isActive('underline'),
+            ...lettersState(current),
             align: ALIGNS.find((align) => current.isActive({ textAlign: align })),
           },
   });

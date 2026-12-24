@@ -215,25 +215,55 @@ export function fromEditorDocument(document: DocumentNode): SlideParagraph[] {
   }));
 }
 
-/** The word around the caret, unless it is at the word's edge. */
-function wordAround(caret: ResolvedPos): { from: number; to: number } | undefined {
+/**
+ * The word the caret is in or beside. Beside counts too: a tap on a phone only ever puts the
+ * caret at the edge of a word.
+ */
+function wordAt(caret: ResolvedPos): { from: number; to: number } | undefined {
   const text = caret.parent.textContent;
-  const before = /\S+$/.exec(text.slice(0, caret.parentOffset))?.[0].length;
-  const after = /^\S+/.exec(text.slice(caret.parentOffset))?.[0].length;
-  return before === undefined || after === undefined
-    ? undefined
-    : { from: caret.pos - before, to: caret.pos + after };
+  const before = /\S*$/.exec(text.slice(0, caret.parentOffset))?.[0].length ?? 0;
+  const after = /^\S*/.exec(text.slice(caret.parentOffset))?.[0].length ?? 0;
+  return before + after === 0 ? undefined : { from: caret.pos - before, to: caret.pos + after };
+}
+
+export interface LettersState {
+  style: LetterStyle;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+}
+
+/** The style of the letters `styleLetters` would change. */
+export function lettersState(editor: Editor): LettersState {
+  const { doc, selection, storedMarks } = editor.state;
+  const word = selection.empty && storedMarks === null ? wordAt(selection.$from) : undefined;
+  if (word === undefined) {
+    return {
+      style: parseLetterStyle(editor.getAttributes(LETTER_STYLE)),
+      bold: editor.isActive('bold'),
+      italic: editor.isActive('italic'),
+      underline: editor.isActive('underline'),
+    };
+  }
+  const marks = doc.nodeAt(word.from)?.marks ?? [];
+  const has = (name: string) => marks.some((mark) => mark.type.name === name);
+  return {
+    style: parseLetterStyle(marks.find((mark) => mark.type.name === LETTER_STYLE)?.attrs ?? {}),
+    bold: has('bold'),
+    italic: has('italic'),
+    underline: has('underline'),
+  };
 }
 
 type Commands = ReturnType<Editor['chain']>;
 
 /**
- * Styles the selected letters. With only a caret, as in Word: the word it is in, or else what
- * is typed next. The keyboard goes back to the text either way.
+ * Styles the selected letters. With only a caret: the word it touches, or else what is typed
+ * next. The keyboard goes back to the text either way.
  */
 export function styleLetters(editor: Editor, style: (commands: Commands) => Commands): void {
   const { empty, from, $from } = editor.state.selection;
-  const word = empty ? wordAround($from) : undefined;
+  const word = empty ? wordAt($from) : undefined;
   if (word === undefined) {
     style(editor.chain()).run();
   } else {

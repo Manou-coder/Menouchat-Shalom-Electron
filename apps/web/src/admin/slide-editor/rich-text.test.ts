@@ -6,6 +6,7 @@ import { slideTextSchema, type SlideParagraph, type SlideRun } from '@menouchat/
 
 import {
   fromEditorDocument,
+  lettersState,
   LETTER_STYLE,
   slideTextExtensions,
   styleLetters,
@@ -73,6 +74,18 @@ describe('slide text in the editor', () => {
     expect(stored(text)[0]?.runs).toEqual([run('שבת '), run('שלום', { bold: true }), run(' לכם')]);
     expect(text.state.selection.from).toBe(7);
     expect(text.state.selection.empty).toBe(true);
+  });
+
+  it.each([
+    ['start', 5],
+    ['end', 9],
+  ])('styles the word whose %s the caret is at, as a tap on a phone puts it', (_edge, caret) => {
+    const text = open({ align: 'right', runs: [run('שבת שלום')] });
+    text.commands.setTextSelection(caret);
+    styleLetters(text, (commands) => commands.setMark(LETTER_STYLE, { fontSize: 112 }));
+    expect(stored(text)[0]?.runs).toEqual([run('שבת '), run('שלום', { fontSize: 112 })]);
+    // The bar shows the new size, so that the next step starts from it.
+    expect(lettersState(text).style.fontSize).toBe(112);
   });
 
   it('styles what is typed next when the caret is in no word', () => {
