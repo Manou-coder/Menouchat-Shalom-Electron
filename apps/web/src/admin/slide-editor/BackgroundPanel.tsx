@@ -13,7 +13,7 @@ const BACKGROUND_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 const THUMBNAIL_WIDTH = 400;
 
-function Thumbnail({ id }: { id: BackgroundId }) {
+function Thumbnail({ id }: { id: (typeof BACKGROUND_IDS)[number] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (ref.current !== null) {

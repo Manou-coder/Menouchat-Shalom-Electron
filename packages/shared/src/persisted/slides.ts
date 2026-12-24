@@ -52,6 +52,10 @@ export const slideParagraphSchema = z.object({
 });
 export type SlideParagraph = z.infer<typeof slideParagraphSchema>;
 
+/** What a text can be framed with: a cream card, or a navy banner for a title. */
+export const slideFrameSchema = z.enum(['card', 'banner']);
+export type SlideFrame = z.infer<typeof slideFrameSchema>;
+
 /** A text box on the slide. */
 export const slideTextSchema = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
@@ -84,6 +88,8 @@ export const slideTextSchema = z.object({
   fontSize: fontSizeSchema,
   font: slideFontSchema,
   color: colorSchema,
+  /** Left out for a plain text. */
+  frame: slideFrameSchema.optional(),
 });
 export type SlideText = z.infer<typeof slideTextSchema>;
 

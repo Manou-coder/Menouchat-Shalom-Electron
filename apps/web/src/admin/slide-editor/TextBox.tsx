@@ -23,6 +23,8 @@ import {
   TEXT_LINE_HEIGHT,
   type Corner,
 } from './design.ts';
+import { FrameCanvas } from './FrameCanvas.tsx';
+import { FRAMES } from './frames.ts';
 import type { StepGroup } from './history.ts';
 import {
   fromEditorDocument,
@@ -314,7 +316,8 @@ export function TextBox({
   return (
     <div
       dir="ltr"
-      className="group absolute"
+      // Its buttons over the texts around it.
+      className={`group absolute ${isSelected ? 'z-10' : ''}`}
       style={{
         left: shown.x * scale,
         top: shown.y * scale,
@@ -332,6 +335,7 @@ export function TextBox({
         className="slide-text absolute top-0 left-0 origin-top-left"
         style={{
           width: text.width,
+          padding: text.frame === undefined ? undefined : FRAMES[text.frame].padding,
           transform: `scale(${String(scale * shown.ratio)})`,
           color: text.color,
           fontFamily: `"${FONT_FAMILIES[text.font]}"`,
@@ -340,7 +344,16 @@ export function TextBox({
           lineHeight: TEXT_LINE_HEIGHT,
         }}
       >
-        <EditorContent editor={editor} />
+        {text.frame !== undefined && (
+          <FrameCanvas
+            frame={text.frame}
+            width={text.width}
+            height={height}
+            scale={scale * shown.ratio}
+          />
+        )}
+        {/* Over its frame. */}
+        <EditorContent editor={editor} className="relative" />
       </div>
       {guides.x !== undefined && (
         <div

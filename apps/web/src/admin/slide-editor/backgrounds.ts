@@ -1,6 +1,7 @@
 import { SLIDE_DESIGN_SIZE } from '@menouchat/shared';
 
 import parchmentUrl from './assets/parchment.jpg';
+import shabbatUrl from './assets/shabbat.jpg';
 import { coverCrop } from './design.ts';
 
 /**
@@ -9,7 +10,8 @@ import { coverCrop } from './design.ts';
  * cut from the inside of the classic theme's slide frame; the others are drawn here.
  */
 export const BACKGROUND_IDS = ['navy', 'parchment', 'ivory'] as const;
-export type BackgroundId = (typeof BACKGROUND_IDS)[number];
+/** With those that only come with a model (models.ts). */
+export type BackgroundId = (typeof BACKGROUND_IDS)[number] | 'shabbat';
 
 type BackgroundStyle =
   | { kind: 'picture'; url: string; textColor: string }
@@ -25,6 +27,7 @@ const styles: Record<BackgroundId, BackgroundStyle> = {
     textColor: '#fbf1d6',
   },
   parchment: { kind: 'picture', url: parchmentUrl, textColor: '#12306a' },
+  shabbat: { kind: 'picture', url: shabbatUrl, textColor: '#12306a' },
   ivory: {
     kind: 'ornate',
     from: '#fffdf7',

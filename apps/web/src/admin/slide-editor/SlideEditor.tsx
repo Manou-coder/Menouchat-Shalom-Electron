@@ -11,6 +11,7 @@ import {
   TEMPLATE_UPLOAD_FIELDS,
   strings,
   type SlideDesign,
+  type SlideFrame,
   type SlideText,
   type LibraryItem,
 } from '@menouchat/shared';
@@ -25,6 +26,7 @@ import { SmallDialog } from '../pictures/SmallDialog.tsx';
 import { TextInput } from '../ui/fields.tsx';
 import { BackgroundPanel } from './BackgroundPanel.tsx';
 import { backgroundTextColor, renderBackground, type BackgroundId } from './backgrounds.ts';
+import { closeUp, makeRoom, putAt } from './blocks.ts';
 import {
   coverCrop,
   createText,
@@ -33,9 +35,12 @@ import {
   plainText,
   FONT_FAMILIES,
   isBlank,
+  newTextId,
   withoutBlankTexts,
 } from './design.ts';
+import { FRAMES } from './frames.ts';
 import { amend, record, redo, startHistory, undo, type StepGroup } from './history.ts';
+import { ModelChooser } from './ModelChooser.tsx';
 import { renderSlide } from './render-slide.ts';
 import { spaceEvenly } from './spacing.ts';
 import { SlideToolbar } from './SlideToolbar.tsx';
@@ -191,6 +196,11 @@ function isSameSlide(a: Slide, b: Slide): boolean {
   return a.background === b.background && JSON.stringify(a.texts) === JSON.stringify(b.texts);
 }
 
+/** The slide without where its texts are, to tell what was written from what was moved. */
+function withoutPlaces(slide: Slide): Slide {
+  return { ...slide, texts: slide.texts.map((text) => ({ ...text, x: 0, y: 0, width: 0 })) };
+}
+
 /** Letters typed with shorter pauses than this, in milliseconds, are undone together. */
 const TYPING_PAUSE = 1000;
 
@@ -263,6 +273,7 @@ function Editor({
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   /** While a new template is given its name, before it is saved. */
   const [name, setName] = useState<string>();
+  const [choosingModel, setChoosingModel] = useState(startingItem === undefined);
   const [choosingBackground, setChoosingBackground] = useState(false);
   const [pickingBackground, setPickingBackground] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -278,11 +289,14 @@ function Editor({
   const scale = width / SLIDE_DESIGN_SIZE.width;
   const selectedText = texts.find((text) => text.id === selected?.id);
   const newTextColor =
-    background.kind === 'builtin' ? backgroundTextColor(background.id) : '#ffffff';
+    background.kind === 'builtin'
+      ? backgroundTextColor(background.id)
+      : (texts.find((text) => text.frame === undefined && !isBlank(text))?.color ?? '#ffffff');
 
-  const boxes = texts
-    .filter((text) => !isBlank(text))
-    .map((text) => ({ ...text, height: heights[text.id] ?? 0 }));
+  const measured = texts.map((text) => ({ ...text, height: heights[text.id] ?? 0 }));
+  const boxes = measured.filter((text) => !isBlank(text));
+  /** Slides made of framed blocks are kept in order; texts placed freely stay where they are. */
+  const isMadeOfBlocks = texts.some((text) => text.frame !== undefined);
   const evenHeights = spaceEvenly(boxes);
 
   function edit(change: (slide: Slide) => Slide, group?: StepGroup) {
@@ -339,15 +353,25 @@ function Editor({
     };
   });
 
+  /** The texts without `id`; blocks close up over the space it leaves. */
+  function without(id: string): readonly SlideText[] {
+    const places = isMadeOfBlocks ? closeUp(measured, id) : undefined;
+    return texts.filter((text) => text.id !== id).map((text) => putAt(text, places?.get(text.id)));
+  }
+
   /** Leaving a text drops it when nothing was written in it. */
   function select(next: { id: string; editor: TextEditor } | undefined) {
-    setHistory((current) => {
-      const { present } = current;
-      const kept = present.texts.filter((text) => text.id === next?.id || !isBlank(text));
-      return kept.length === present.texts.length
-        ? current
-        : amend(current, { ...present, texts: kept }, isSameSlide);
-    });
+    const blank = texts.find((text) => text.id !== next?.id && isBlank(text));
+    if (blank !== undefined) {
+      const slide = { background, texts: without(blank.id) };
+      setHistory((current) => {
+        const previous = current.past.at(-1);
+        // Added and left: everything goes back where it was before.
+        return previous !== undefined && isSameSlide(withoutPlaces(previous), withoutPlaces(slide))
+          ? { ...undo(current), future: current.future }
+          : amend(current, slide, isSameSlide);
+      });
+    }
     setSelected(next);
   }
 
@@ -356,7 +380,9 @@ function Editor({
     const color = backgroundTextColor(id);
     edit((slide) => ({
       background: { kind: 'builtin', id },
-      texts: slide.texts.map((text) => (text.color === newTextColor ? { ...text, color } : text)),
+      texts: slide.texts.map((text) =>
+        text.color === newTextColor && text.frame === undefined ? { ...text, color } : text,
+      ),
     }));
   }
 
@@ -371,27 +397,56 @@ function Editor({
   }
 
   function removeText(id: string) {
-    edit((slide) => ({ ...slide, texts: slide.texts.filter((text) => text.id !== id) }));
+    edit((slide) => ({ ...slide, texts: without(id) }));
     setSelected(undefined);
   }
 
-  /** Adds the text `make` gives from those already there, unless the slide is full. */
-  function insert(make: (existing: readonly SlideText[]) => SlideText) {
+  /** Adds the text `make` gives, unless the slide is full. Blocks make room for it. */
+  function insert(make: (existing: readonly SlideText[]) => SlideText, nextTo?: string) {
     const kept = withoutBlankTexts(texts);
     if (kept.length >= MAX_SLIDE_TEXTS) {
       return;
     }
     const text = make(kept);
+    const places =
+      isMadeOfBlocks && nextTo !== undefined ? makeRoom(boxes, nextTo, text.id) : undefined;
     // At once, so that the new text takes the caret within the click (see TextBox).
     flushSync(() => {
       setSelected(undefined);
-      edit((slide) => ({ ...slide, texts: [...kept, text] }));
+      edit((slide) => ({
+        ...slide,
+        texts: [...kept, text].map((each) => putAt(each, places?.get(each.id))),
+      }));
       setAddedId(text.id);
     });
   }
 
-  function addText(centre?: { x: number; y: number }) {
-    insert((existing) => createText(existing, newTextColor, centre));
+  /** Among blocks, a new text is one like the last card alone on its row, under it. */
+  function addText() {
+    const cards = withoutBlankTexts(texts).filter((text) => text.frame === 'card');
+    const like =
+      cards.findLast((card) => !cards.some((other) => other !== card && other.y === card.y)) ??
+      cards.at(-1);
+    if (like === undefined) {
+      insert((existing) => createText(existing, newTextColor));
+      return;
+    }
+    insert(() => {
+      return { ...like, id: newTextId(), paragraphs: [{ align: 'center', runs: [] }] };
+    }, like.id);
+  }
+
+  /** Its letters go back to the colour that reads on the new frame. */
+  function setFrame(text: SlideText, frame: SlideFrame | undefined) {
+    const plain = { ...text };
+    delete plain.frame;
+    const color = frame === undefined ? newTextColor : FRAMES[frame].textColor;
+    edit((slide) => ({
+      ...slide,
+      texts: slide.texts.map((each) =>
+        each.id === text.id ? { ...plain, color, ...(frame !== undefined && { frame }) } : each,
+      ),
+    }));
   }
 
   /** Told apart here because phones do not send `dblclick` reliably. */
@@ -406,7 +461,11 @@ function Editor({
       return;
     }
     const picture = event.currentTarget.getBoundingClientRect();
-    addText({ x: (click.x - picture.left) / scale, y: (click.y - picture.top) / scale });
+    const centre = {
+      x: (click.x - picture.left) / scale,
+      y: (click.y - picture.top) / scale,
+    };
+    insert((existing) => createText(existing, newTextColor, centre));
   }
 
   /** A new template is named first; one that has a name keeps it. */
@@ -495,13 +554,7 @@ function Editor({
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
           {selected === undefined || selectedText === undefined ? (
             <SlideToolbar
-              onAddText={
-                texts.length < MAX_SLIDE_TEXTS
-                  ? () => {
-                      addText();
-                    }
-                  : undefined
-              }
+              onAddText={texts.length < MAX_SLIDE_TEXTS ? addText : undefined}
               isChoosingBackground={choosingBackground}
               onChooseBackground={() => {
                 setChoosingBackground((open) => !open);
@@ -509,7 +562,14 @@ function Editor({
               onSpaceEvenly={evenHeights.size > 0 ? spaceTexts : undefined}
             />
           ) : (
-            <TextToolbar key={selected.id} text={selectedText} editor={selected.editor} />
+            <TextToolbar
+              key={selected.id}
+              text={selectedText}
+              editor={selected.editor}
+              onFrame={(frame) => {
+                setFrame(selectedText, frame);
+              }}
+            />
           )}
           {selectedText === undefined && choosingBackground && (
             <BackgroundPanel
@@ -544,7 +604,8 @@ function Editor({
               width > 0 &&
               texts.map((text) => (
                 <TextBox
-                  key={text.id}
+                  // Its editor is made for one size of letters.
+                  key={`${text.id} ${String(text.fontSize)}`}
                   text={text}
                   height={heights[text.id] ?? 0}
                   others={boxes.filter((other) => other.id !== text.id)}
@@ -564,7 +625,7 @@ function Editor({
                     isBlank(text) || texts.length >= MAX_SLIDE_TEXTS
                       ? undefined
                       : () => {
-                          insert(() => duplicateText(text));
+                          insert(() => duplicateText(text), text.id);
                         }
                   }
                   onRemove={() => {
@@ -582,6 +643,23 @@ function Editor({
           )}
         </div>
       </div>
+      {/* Never as the editor itself opens: of two dialogs opened at once, the first wins. */}
+      {choosingModel && fontsReady && (
+        <ModelChooser
+          onChoose={(model) => {
+            setHistory(
+              startHistory<Slide>({
+                background: { kind: 'builtin', id: model.background },
+                texts: model.createTexts(),
+              }),
+            );
+            setChoosingModel(false);
+          }}
+          onClose={() => {
+            setChoosingModel(false);
+          }}
+        />
+      )}
       {name !== undefined && (
         <SmallDialog
           title={labels.nameTitle}
