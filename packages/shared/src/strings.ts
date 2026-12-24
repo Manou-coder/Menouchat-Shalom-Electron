@@ -161,6 +161,9 @@ export const strings = {
       align: 'יישור',
       aligns: { right: 'ימין', center: 'מרכז', left: 'שמאל' },
       removeText: 'מחיקת הטקסט',
+      duplicateText: 'שכפול הטקסט',
+      undo: 'ביטול הפעולה האחרונה',
+      redo: 'ביצוע מחדש',
       selectHint:
         'לחצו על טקסט וכתבו ישר בתוך התמונה. סמנו מילים כדי לעצב רק אותן. לחיצה כפולה על מקום ריק מוסיפה טקסט, וגרירת המסגרת מזיזה אותו.',
       tooManyTexts: (max: number) => `אפשר עד ${String(max)} טקסטים.`,

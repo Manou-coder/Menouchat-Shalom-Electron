@@ -17,10 +17,13 @@ import {
   isBlank,
   moveText,
   resizeText,
+  snapMove,
   stretchText,
   TEXT_LINE_HEIGHT,
   type Corner,
+  type Snap,
 } from './design.ts';
+import type { StepGroup } from './history.ts';
 import {
   fromEditorDocument,
   letterSizes,
@@ -48,6 +51,9 @@ const SHORT_FRAME = 72;
 /** A press that moves less than this, in page pixels, is a click. */
 const CLICK_TOLERANCE = 4;
 
+/** How close to a line a dragged text snaps to it, in page pixels. */
+const SNAP_DISTANCE = 6;
+
 /** The room the move handle takes beyond the frame, in page pixels. */
 const MOVE_HANDLE_ROOM = 56;
 
@@ -63,10 +69,12 @@ function moveHandlePlace(top: number, height: number, pictureHeight: number): st
  * A text of the slide, typed and styled in place. It is laid out in the design's own pixels
  * and scaled down as a whole, so its lines wrap the same on every screen. Once selected, its
  * border moves it, or selects all of it when clicked, the handles on its sides change where
- * lines wrap, and its corners make the letters larger or smaller. The border is thin for a finger: touch screens get a larger handle too.
+ * lines wrap, and its corners make the letters larger or smaller. The border is thin for a
+ * finger: touch screens get a larger handle too.
  */
 export function TextBox({
   text,
+  others,
   scale,
   isSelected,
   startTyping,
@@ -74,13 +82,16 @@ export function TextBox({
   onChange,
 }: {
   text: SlideText;
+  /** The slide's other texts, to line this one up with. */
+  others: readonly SlideText[];
   /** Page pixels for one design pixel. */
   scale: number;
   isSelected: boolean;
   /** For a new text: the caret goes in it at once. */
   startTyping: boolean;
   onSelect: (editor: Editor) => void;
-  onChange: (change: Partial<SlideText>) => void;
+  /** Changes of the same group are undone together. */
+  onChange: (change: Partial<SlideText>, group?: StepGroup) => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{
@@ -89,12 +100,19 @@ export function TextBox({
     pageY: number;
     from: SlideText;
     sizes: number[];
+    group: StepGroup;
   }>(null);
   const [height, setHeight] = useState(0);
   /** While a corner is dragged: the box it makes, shown by scaling the text as it is. */
   const [stretch, setStretch] = useState<ReturnType<typeof stretchText>>();
+  const [guides, setGuides] = useState<Snap['guides']>({});
   /** Kept through a drag, so that the move handle stays under the finger. */
   const [heldPlace, setHeldPlace] = useState<string>();
+
+  /** The paragraphs the editor holds, to tell when an undo puts others in their place. */
+  const held = useRef(text.paragraphs);
+  /** While the editor is changed as part of a drag. */
+  const dragGroup = useRef<StepGroup>(undefined);
 
   const editor = useEditor({
     extensions: slideTextExtensions(text.fontSize),
@@ -106,14 +124,37 @@ export function TextBox({
       attributes: { 'aria-label': strings.admin.editor.textBox, dir: 'rtl' },
       // The browser would scroll the clipped picture to a text near its edge.
       handleScrollToSelection: () => true,
+      handleDOMEvents: {
+        // A phone's own undo gesture would undo typing behind the editor's back.
+        beforeinput: (_view, event) => {
+          const isHistory = event.inputType.startsWith('history');
+          if (isHistory) {
+            event.preventDefault();
+          }
+          return isHistory;
+        },
+      },
     },
     onFocus: ({ editor: focused }) => {
       onSelect(focused);
     },
     onUpdate: ({ editor: updated }) => {
-      onChange({ paragraphs: fromEditorDocument(updated.state.doc) });
+      held.current = fromEditorDocument(updated.state.doc);
+      onChange({ paragraphs: held.current }, dragGroup.current);
     },
   });
+
+  useEffect(() => {
+    if (text.paragraphs !== held.current) {
+      held.current = text.paragraphs;
+      const caret = editor.state.selection.from;
+      editor
+        .chain()
+        .setContent(toEditorContent(text), { emitUpdate: false })
+        .setTextSelection(caret)
+        .run();
+    }
+  }, [editor, text]);
 
   // Before the browser paints, within the user's own click: phones only open their keyboard
   // for a focus made then.
@@ -148,7 +189,14 @@ export function TextBox({
   function startDrag(event: PointerEvent<HTMLElement>, kind: DragKind) {
     event.currentTarget.setPointerCapture(event.pointerId);
     const sizes = letterSizes(editor, text.fontSize);
-    drag.current = { kind, pageX: event.clientX, pageY: event.clientY, from: text, sizes };
+    drag.current = {
+      kind,
+      pageX: event.clientX,
+      pageY: event.clientY,
+      from: text,
+      sizes,
+      group: { name: `drag-${text.id}-${String(event.timeStamp)}`, pause: Infinity },
+    };
     setHeldPlace(place);
   }
 
@@ -156,33 +204,45 @@ export function TextBox({
     if (drag.current === null) {
       return;
     }
-    const { kind, pageX, pageY, from, sizes } = drag.current;
+    const { kind, pageX, pageY, from, sizes, group } = drag.current;
     const x = (event.clientX - pageX) / scale;
     const y = (event.clientY - pageY) / scale;
     if (isCorner(kind)) {
       setStretch(stretchText({ ...from, height }, sizes, kind, { x, y }));
       return;
     }
-    const box =
-      kind === 'move'
-        ? moveText(from, { x: from.x + x, y: from.y + y })
-        : resizeText(from, kind, x);
-    onChange({ x: box.x, y: box.y, width: box.width });
+    if (kind === 'move') {
+      const to = { x: from.x + x, y: from.y + y };
+      const snap = snapMove(to, { width: from.width, height }, others, SNAP_DISTANCE / scale);
+      const moved = moveText(from, snap);
+      setGuides(snap.guides);
+      onChange({ x: moved.x, y: moved.y }, group);
+    } else {
+      const resized = resizeText(from, kind, x);
+      onChange({ x: resized.x, y: resized.y, width: resized.width }, group);
+    }
+  }
+
+  function leaveDrag() {
+    drag.current = null;
+    setHeldPlace(undefined);
+    setStretch(undefined);
+    setGuides({});
   }
 
   function endDrag(event: PointerEvent<HTMLElement>) {
     if (drag.current === null) {
       return;
     }
-    const { kind, pageX, pageY } = drag.current;
-    drag.current = null;
-    setHeldPlace(undefined);
+    const { kind, pageX, pageY, group } = drag.current;
+    leaveDrag();
     const moved = Math.hypot(event.clientX - pageX, event.clientY - pageY) > CLICK_TOLERANCE;
     if (stretch !== undefined) {
-      setStretch(undefined);
       const { x, y, width } = moveText({ ...text, width: stretch.width }, stretch);
-      onChange({ x, y, width });
+      onChange({ x, y, width }, group);
+      dragGroup.current = group;
       scaleLetters(editor, text.fontSize, stretch.ratio);
+      dragGroup.current = undefined;
     }
     if (kind === 'move' && !moved) {
       editor.commands.selectAll();
@@ -198,11 +258,7 @@ export function TextBox({
         }}
         onPointerMove={followDrag}
         onPointerUp={endDrag}
-        onPointerCancel={() => {
-          drag.current = null;
-          setHeldPlace(undefined);
-          setStretch(undefined);
-        }}
+        onPointerCancel={leaveDrag}
         // Keeps the caret in the text while its frame is dragged.
         onMouseDown={(event) => {
           event.preventDefault();
@@ -258,6 +314,28 @@ export function TextBox({
       >
         <EditorContent editor={editor} />
       </div>
+      {guides.x !== undefined && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute w-px bg-[#e0218a]"
+          style={{
+            left: (guides.x - shown.x) * scale,
+            top: -shown.y * scale,
+            height: SLIDE_DESIGN_SIZE.height * scale,
+          }}
+        />
+      )}
+      {guides.y !== undefined && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute h-px bg-[#e0218a]"
+          style={{
+            left: -shown.x * scale,
+            top: (guides.y - shown.y) * scale,
+            width: SLIDE_DESIGN_SIZE.width * scale,
+          }}
+        />
+      )}
       {isSelected && (
         <>
           {grip('move', '-inset-x-4 -top-4 h-4 cursor-move')}

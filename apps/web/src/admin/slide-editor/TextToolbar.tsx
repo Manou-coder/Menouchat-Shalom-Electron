@@ -6,16 +6,19 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  Copy,
   Italic,
   Plus,
+  Redo2,
   Trash2,
   Underline,
+  Undo2,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { SLIDE_FONTS, slideFontSchema, strings, type SlideText } from '@menouchat/shared';
 
-import { COLOR_SWATCHES, FONT_SIZES, nextFontSize } from './design.ts';
+import { COLOR_SWATCHES, FONT_SIZES, isBlank, nextFontSize } from './design.ts';
 import { LETTER_STYLE, lettersState, styleLetters, type LetterStyle } from './rich-text.ts';
 
 const labels = strings.admin.editor;
@@ -70,14 +73,24 @@ export function TextToolbar({
   editor,
   onAdd,
   canAdd,
+  onDuplicate,
   onRemove,
+  onUndo,
+  canUndo,
+  onRedo,
+  canRedo,
 }: {
   /** The text being edited, and its editor. */
   text: SlideText | undefined;
   editor: Editor | undefined;
   onAdd: () => void;
   canAdd: boolean;
+  onDuplicate: (text: SlideText) => void;
   onRemove: (id: string) => void;
+  onUndo: () => void;
+  canUndo: boolean;
+  onRedo: () => void;
+  canRedo: boolean;
 }) {
   const disabled = text === undefined || editor === undefined;
   const latest = useEditorState({
@@ -118,6 +131,12 @@ export function TextToolbar({
       aria-label={labels.toolbar}
       className="flex items-center gap-2 overflow-x-auto p-1 lg:flex-wrap"
     >
+      <ToolButton label={labels.undo} disabled={!canUndo} onPress={onUndo}>
+        <Undo2 aria-hidden className="size-5" />
+      </ToolButton>
+      <ToolButton label={labels.redo} disabled={!canRedo} onPress={onRedo}>
+        <Redo2 aria-hidden className="size-5" />
+      </ToolButton>
       <button
         type="button"
         disabled={!canAdd}
@@ -263,6 +282,17 @@ export function TextToolbar({
           className={`${controlClass} h-11 w-12 cursor-pointer p-1`}
         />
       </div>
+      <ToolButton
+        label={labels.duplicateText}
+        disabled={text === undefined || isBlank(text) || !canAdd}
+        onPress={() => {
+          if (text !== undefined) {
+            onDuplicate(text);
+          }
+        }}
+      >
+        <Copy aria-hidden className="size-5" />
+      </ToolButton>
       <ToolButton
         label={labels.removeText}
         disabled={disabled}

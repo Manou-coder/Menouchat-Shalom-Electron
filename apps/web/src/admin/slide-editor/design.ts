@@ -90,6 +90,57 @@ export function moveText(text: SlideText, to: { x: number; y: number }): SlideTe
   };
 }
 
+/** The same text again, a little further down so that both are seen. */
+export function duplicateText(text: SlideText): SlideText {
+  return moveText({ ...text, id: newTextId() }, { x: text.x + 40, y: text.y + 120 });
+}
+
+export interface Snap {
+  x: number;
+  y: number;
+  /** Where the text lined up, to be shown as lines across the slide. */
+  guides: { x?: number; y?: number };
+}
+
+/**
+ * Where a text dragged to `to` lands: lined up with the slide's centre or with another text
+ * when less than `tolerance` away from it.
+ */
+export function snapMove(
+  to: { x: number; y: number },
+  size: { width: number; height: number },
+  others: readonly Pick<SlideText, 'x' | 'y' | 'width'>[],
+  tolerance: number,
+): Snap {
+  // `line` is where the guide goes, `at` where the text's corner is once lined up.
+  const nearest = (value: number, lines: { line: number; at: number }[]) =>
+    lines
+      .filter(({ at }) => Math.abs(at - value) <= tolerance)
+      .sort((a, b) => Math.abs(a.at - value) - Math.abs(b.at - value))[0];
+  const middle = { x: SLIDE_DESIGN_SIZE.width / 2, y: SLIDE_DESIGN_SIZE.height / 2 };
+  const x = nearest(to.x, [
+    { line: middle.x, at: middle.x - size.width / 2 },
+    ...others.flatMap((other) => {
+      const centre = other.x + other.width / 2;
+      const right = other.x + other.width;
+      return [
+        { line: centre, at: centre - size.width / 2 },
+        { line: other.x, at: other.x },
+        { line: right, at: right - size.width },
+      ];
+    }),
+  ]);
+  const y = nearest(to.y, [
+    { line: middle.y, at: middle.y - size.height / 2 },
+    ...others.map((other) => ({ line: other.y, at: other.y })),
+  ]);
+  return {
+    x: x?.at ?? to.x,
+    y: y?.at ?? to.y,
+    guides: { ...(x && { x: x.line }), ...(y && { y: y.line }) },
+  };
+}
+
 /** The text with one side moved by `by`; the other side stays, and the letters keep their size. */
 export function resizeText(text: SlideText, side: 'left' | 'right', by: number): SlideText {
   const wanted = side === 'right' ? text.width + by : text.width - by;

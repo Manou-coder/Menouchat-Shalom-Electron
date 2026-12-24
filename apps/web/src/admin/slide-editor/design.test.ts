@@ -9,6 +9,8 @@ import {
   moveText,
   nextFontSize,
   resizeText,
+  duplicateText,
+  snapMove,
   stretchText,
   withoutBlankTexts,
 } from './design.ts';
@@ -56,6 +58,30 @@ describe('slide design helpers', () => {
     const back = moveText(text, { x: -9000, y: -9000 });
     expect(back.x + back.width).toBeGreaterThan(0);
     expect(back.y).toBe(0);
+  });
+
+  it('duplicates a text beside itself, with its style', () => {
+    const text = written('שלום');
+    const copy = duplicateText(text);
+    expect(copy).toEqual({ ...text, id: copy.id, x: text.x + 40, y: text.y + 120 });
+    expect(copy.id).not.toBe(text.id);
+  });
+
+  it('lines a dragged text up with the centre of the slide and with other texts', () => {
+    const size = { width: 400, height: 100 };
+    expect(snapMove({ x: 700, y: 360 }, size, [], 20)).toEqual({
+      x: 691,
+      y: 370,
+      guides: { x: 891, y: 420 },
+    });
+    expect(snapMove({ x: 300, y: 200 }, size, [], 20)).toEqual({ x: 300, y: 200, guides: {} });
+    // The right sides line up at 900.
+    const other = { x: 100, y: 195, width: 800 };
+    expect(snapMove({ x: 505, y: 200 }, size, [other], 20)).toEqual({
+      x: 500,
+      y: 195,
+      guides: { x: 900, y: 195 },
+    });
   });
 
   it('resizes from either side, the other one staying in place', () => {

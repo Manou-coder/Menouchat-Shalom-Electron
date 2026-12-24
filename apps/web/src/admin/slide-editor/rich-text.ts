@@ -6,7 +6,7 @@ import { Paragraph } from '@tiptap/extension-paragraph';
 import { Text } from '@tiptap/extension-text';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { Underline } from '@tiptap/extension-underline';
-import { CharacterCount, Placeholder, UndoRedo } from '@tiptap/extensions';
+import { CharacterCount, Placeholder } from '@tiptap/extensions';
 import type { Mark as DocumentMark, Node as DocumentNode, ResolvedPos } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -150,7 +150,10 @@ function lineHeights(baseSize: number) {
   });
 }
 
-/** Everything a slide's text can hold; what is pasted is reduced to it. */
+/**
+ * Everything a slide's text can hold; what is pasted is reduced to it. Undoing is left to the
+ * whole slide's history.
+ */
 export function slideTextExtensions(baseSize: number) {
   return [
     Document,
@@ -169,7 +172,6 @@ export function slideTextExtensions(baseSize: number) {
       alignments: [...slideAlignSchema.options],
       defaultAlignment: 'center',
     }),
-    UndoRedo,
     CharacterCount.configure({ limit: MAX_SLIDE_TEXT_LENGTH }),
     Placeholder.configure({ placeholder: strings.admin.editor.typeHere }),
     lineHeights(baseSize),

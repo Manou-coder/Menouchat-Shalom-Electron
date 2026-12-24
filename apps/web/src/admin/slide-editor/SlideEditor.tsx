@@ -32,10 +32,13 @@ import {
   coverCrop,
   createText,
   designTitle,
+  duplicateText,
+  plainText,
   FONT_FAMILIES,
   isBlank,
   withoutBlankTexts,
 } from './design.ts';
+import { amend, record, redo, startHistory, undo, type StepGroup } from './history.ts';
 import { renderSlide } from './render-slide.ts';
 import { TextBox } from './TextBox.tsx';
 import { TextToolbar } from './TextToolbar.tsx';
@@ -157,6 +160,24 @@ function useWidth<T extends HTMLElement>() {
   return { ref, width };
 }
 
+/** What undoing goes back to. */
+interface Slide {
+  background: Background;
+  texts: readonly SlideText[];
+}
+
+function isSameSlide(a: Slide, b: Slide): boolean {
+  return a.background === b.background && JSON.stringify(a.texts) === JSON.stringify(b.texts);
+}
+
+/** Letters typed with shorter pauses than this, in milliseconds, are undone together. */
+const TYPING_PAUSE = 1000;
+
+/** When a change is made; only ever read from the handler of an event. */
+function timeOfChange(): number {
+  return performance.now();
+}
+
 /** Two clicks this close, in milliseconds and in page pixels, are a double-click. */
 const DOUBLE_CLICK = { time: 400, distance: 24 };
 
@@ -203,14 +224,16 @@ function Editor({
   const startingItem = template ?? startFrom;
   const savedBackground = startingItem === undefined ? undefined : itemBackgroundUrl(startingItem);
 
-  const [background, setBackground] = useState<Background>(() =>
-    savedBackground === undefined
-      ? { kind: 'builtin', id: 'parchment' }
-      : { kind: 'saved', url: savedBackground },
+  const [history, setHistory] = useState(() =>
+    startHistory<Slide>({
+      background:
+        savedBackground === undefined
+          ? { kind: 'builtin', id: 'parchment' }
+          : { kind: 'saved', url: savedBackground },
+      texts: template?.design.texts ?? [createText([], backgroundTextColor('parchment'))],
+    }),
   );
-  const [texts, setTexts] = useState<SlideText[]>(
-    () => template?.design.texts ?? [createText([], backgroundTextColor('parchment'))],
-  );
+  const { background, texts } = history.present;
   /** The text being edited, and its editor for the bar above the picture. */
   const [selected, setSelected] = useState<{ id: string; editor: TextEditor }>();
   /** The text just added, which takes the caret as it appears. */
@@ -231,40 +254,103 @@ function Editor({
   const newTextColor =
     background.kind === 'builtin' ? backgroundTextColor(background.id) : '#ffffff';
 
-  function update(id: string, change: Partial<SlideText>) {
-    setTexts((current) => current.map((text) => (text.id === id ? { ...text, ...change } : text)));
+  function edit(change: (slide: Slide) => Slide, group?: StepGroup) {
+    const at = timeOfChange();
+    setHistory((current) => record(current, change(current.present), at, group));
   }
+
+  function setBackground(next: Background) {
+    edit((slide) => ({ ...slide, background: next }));
+  }
+
+  function update(id: string, change: Partial<SlideText>, group?: StepGroup) {
+    const old = texts.find((text) => text.id === id);
+    const isTyping =
+      old !== undefined &&
+      change.paragraphs !== undefined &&
+      plainText({ ...old, ...change }) !== plainText(old);
+    const typing = { name: `typing-${id}`, pause: TYPING_PAUSE };
+    edit(
+      (slide) => ({
+        ...slide,
+        texts: slide.texts.map((text) => (text.id === id ? { ...text, ...change } : text)),
+      }),
+      group ?? (isTyping ? typing : undefined),
+    );
+  }
+
+  /** Goes to another step of the history; a text that is not in it cannot stay selected. */
+  function travel(to: typeof undo) {
+    const next = to(history);
+    setHistory(next);
+    setAddedId(undefined);
+    if (!next.present.texts.some((text) => text.id === selected?.id)) {
+      setSelected(undefined);
+    }
+  }
+
+  // On the whole window: once a text is removed, nothing in the editor has the focus.
+  useEffect(() => {
+    const followShortcut = (event: KeyboardEvent) => {
+      // The name field undoes its own typing.
+      if (!(event.ctrlKey || event.metaKey) || event.target instanceof HTMLInputElement) {
+        return;
+      }
+      // By the key's place, as a Hebrew keyboard has other letters on it.
+      if (event.code === 'KeyZ' || event.code === 'KeyY') {
+        event.preventDefault();
+        travel(event.code === 'KeyY' || event.shiftKey ? redo : undo);
+      }
+    };
+    window.addEventListener('keydown', followShortcut);
+    return () => {
+      window.removeEventListener('keydown', followShortcut);
+    };
+  });
 
   /** Leaving a text drops it when nothing was written in it. */
   function select(next: { id: string; editor: TextEditor } | undefined) {
-    setTexts((current) => current.filter((text) => text.id === next?.id || !isBlank(text)));
+    setHistory((current) => {
+      const { present } = current;
+      const kept = present.texts.filter((text) => text.id === next?.id || !isBlank(text));
+      return kept.length === present.texts.length
+        ? current
+        : amend(current, { ...present, texts: kept }, isSameSlide);
+    });
     setSelected(next);
   }
 
   /** Letters still in the old background's colour follow the new one, staying readable. */
   function chooseBuiltinBackground(id: BackgroundId) {
     const color = backgroundTextColor(id);
-    setTexts(texts.map((text) => (text.color === newTextColor ? { ...text, color } : text)));
-    setBackground({ kind: 'builtin', id });
+    edit((slide) => ({
+      background: { kind: 'builtin', id },
+      texts: slide.texts.map((text) => (text.color === newTextColor ? { ...text, color } : text)),
+    }));
   }
 
   function removeText(id: string) {
-    setTexts((current) => current.filter((text) => text.id !== id));
+    edit((slide) => ({ ...slide, texts: slide.texts.filter((text) => text.id !== id) }));
     setSelected(undefined);
   }
 
-  function addText(centre?: { x: number; y: number }) {
+  /** Adds the text `make` gives from those already there, unless the slide is full. */
+  function insert(make: (existing: readonly SlideText[]) => SlideText) {
     const kept = withoutBlankTexts(texts);
     if (kept.length >= MAX_SLIDE_TEXTS) {
       return;
     }
-    const text = createText(kept, newTextColor, centre);
+    const text = make(kept);
     // At once, so that the new text takes the caret within the click (see TextBox).
     flushSync(() => {
       setSelected(undefined);
-      setTexts([...kept, text]);
+      edit((slide) => ({ ...slide, texts: [...kept, text] }));
       setAddedId(text.id);
     });
+  }
+
+  function addText(centre?: { x: number; y: number }) {
+    insert((existing) => createText(existing, newTextColor, centre));
   }
 
   /** Told apart here because phones do not send `dblclick` reliably. */
@@ -322,8 +408,11 @@ function Editor({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* Stays at the top while the settings under it scroll. */}
-        <div className="sticky top-0 z-10 grid gap-3 bg-background p-4 pb-2">
+        {/*
+          On a phone, stays at the top while the settings under it scroll. On a computer the
+          picture is too large to leave them room.
+        */}
+        <div className="sticky top-0 z-10 grid gap-3 bg-background p-4 pb-2 lg:static">
           <TextToolbar
             text={selectedText}
             editor={selectedText === undefined ? undefined : selected?.editor}
@@ -331,7 +420,18 @@ function Editor({
               addText();
             }}
             canAdd={texts.length < MAX_SLIDE_TEXTS}
+            onDuplicate={(text) => {
+              insert(() => duplicateText(text));
+            }}
             onRemove={removeText}
+            onUndo={() => {
+              travel(undo);
+            }}
+            canUndo={history.past.length > 0}
+            onRedo={() => {
+              travel(redo);
+            }}
+            canRedo={history.future.length > 0}
           />
           {/* Clipped, not hidden: focusing a text near the edge must not scroll the picture. */}
           <div
@@ -356,14 +456,15 @@ function Editor({
                 <TextBox
                   key={text.id}
                   text={text}
+                  others={texts.filter((other) => other.id !== text.id)}
                   scale={scale}
                   isSelected={text.id === selected?.id}
                   startTyping={text.id === addedId}
                   onSelect={(editor) => {
                     select({ id: text.id, editor });
                   }}
-                  onChange={(change) => {
-                    update(text.id, change);
+                  onChange={(change, group) => {
+                    update(text.id, change, group);
                   }}
                 />
               ))}
