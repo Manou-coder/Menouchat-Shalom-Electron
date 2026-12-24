@@ -62,50 +62,54 @@ describe('snapMove', () => {
 
 describe('spaceEvenly', () => {
   it('evens the spaces, the first and last texts staying in place', () => {
-    const heights = spaceEvenly(
-      [box('last', 600), box('first', 0), box('b', 110, { height: 200 }), box('c', 420)],
-      undefined,
-    );
+    const heights = spaceEvenly([
+      box('last', 600),
+      box('first', 0),
+      box('b', 110, { height: 200 }),
+      box('c', 420),
+    ]);
     // 700 high in all, 500 of text: 200 / 3 between each.
-    expect(heights?.get('first')).toBe(0);
-    expect(heights?.get('b')).toBeCloseTo(100 + 200 / 3);
-    expect(heights?.get('c')).toBeCloseTo(300 + 400 / 3);
-    expect(heights?.get('last')).toBeCloseTo(600);
+    expect(heights.get('first')).toBe(0);
+    expect(heights.get('b')).toBeCloseTo(100 + 200 / 3);
+    expect(heights.get('c')).toBeCloseTo(300 + 400 / 3);
+    expect(heights.get('last')).toBeCloseTo(600);
   });
 
   it('keeps texts side by side together', () => {
-    const heights = spaceEvenly(
-      [
-        box('title', 0),
-        box('left', 120, { x: 0, width: 400 }),
-        box('right', 130, { x: 500, width: 400 }),
-        box('end', 500),
-      ],
-      undefined,
-    );
-    expect(heights?.get('left')).toBeCloseTo(245);
-    expect(heights?.get('right')).toBeCloseTo(255);
+    const heights = spaceEvenly([
+      box('title', 0),
+      box('left', 120, { x: 0, width: 400 }),
+      box('right', 130, { x: 500, width: 400 }),
+      box('end', 500),
+    ]);
+    expect(heights.get('left')).toBeCloseTo(245);
+    expect(heights.get('right')).toBeCloseTo(255);
   });
 
-  it('counts only the column of the selected text', () => {
+  it('spaces separate columns separately, leaving alone those with nothing to even', () => {
     const beside = { x: 1200, width: 300 };
-    const boxes = [box('a', 0), box('b', 120), box('c', 400), box('other', 300, beside)];
-    expect(spaceEvenly(boxes, 'a')).toEqual(
+    const boxes = [
+      box('a', 0),
+      box('other', 300, beside),
+      box('b', 120),
+      box('another', 700, beside),
+      box('c', 400),
+    ];
+    expect(spaceEvenly(boxes)).toEqual(
       new Map([
         ['a', 0],
         ['b', 200],
         ['c', 400],
       ]),
     );
-    expect(spaceEvenly(boxes, 'other')).toBeUndefined();
   });
 
   it('stacks texts that have no room, around the same middle', () => {
-    const heights = spaceEvenly([box('a', 300), box('b', 340), box('c', 380)], undefined);
-    expect([...(heights?.values() ?? [])]).toEqual([240, 340, 440]);
+    const heights = spaceEvenly([box('a', 300), box('b', 340), box('c', 380)]);
+    expect([...heights.values()]).toEqual([240, 340, 440]);
   });
 
   it('has nothing to even between two texts', () => {
-    expect(spaceEvenly([box('a', 0), box('b', 300)], undefined)).toBeUndefined();
+    expect(spaceEvenly([box('a', 0), box('b', 300)]).size).toBe(0);
   });
 });

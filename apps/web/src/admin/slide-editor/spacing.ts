@@ -132,23 +132,32 @@ export function snapMove(
   };
 }
 
+/** Groups the boxes so that those over or under each other are together. */
+function columnsOf<T extends Box>(boxes: readonly T[]): T[][] {
+  let columns: T[][] = [];
+  for (const box of boxes) {
+    const touched = columns.filter((column) => column.some((other) => shareColumn(other, box)));
+    columns = [...columns.filter((column) => !touched.includes(column)), [...touched.flat(), box]];
+  }
+  return columns;
+}
+
 /**
- * The heights that put the same space between texts one under the other, by text id. The first
- * and the last stay in place, unless there is no room for the others between them. With a text
- * selected, only those over and under it count. `undefined` for fewer than three.
+ * The heights that put the same space between texts one under the other, by text id; separate
+ * columns are spaced separately. The first and the last of a column stay in place, unless there
+ * is no room for the others between them. Columns of fewer than three have nothing to even.
  */
-export function spaceEvenly(
-  boxes: readonly (Box & { id: string })[],
-  selectedId: string | undefined,
-): Map<string, number> | undefined {
-  const selected = boxes.find((box) => box.id === selectedId);
-  const rows = rowsOf(
-    selected === undefined ? boxes : boxes.filter((box) => shareColumn(box, selected)),
-  );
+export function spaceEvenly(boxes: readonly (Box & { id: string })[]): Map<string, number> {
+  return new Map(columnsOf(boxes).flatMap((column) => [...spaceColumn(column)]));
+}
+
+function spaceColumn(boxes: readonly (Box & { id: string })[]): Map<string, number> {
+  const heights = new Map<string, number>();
+  const rows = rowsOf(boxes);
   const first = rows[0];
   const last = rows.at(-1);
   if (first === undefined || last === undefined || rows.length < 3) {
-    return undefined;
+    return heights;
   }
   const filled = rows.reduce((sum, row) => sum + row.bottom - row.top, 0);
   const free = last.bottom - first.top - filled;
@@ -157,7 +166,6 @@ export function spaceEvenly(
   const stacked = (first.top + last.bottom - filled) / 2;
   const lowest = Math.max(0, SLIDE_DESIGN_SIZE.height - filled);
   let top = free >= 0 ? first.top : Math.min(Math.max(stacked, 0), lowest);
-  const heights = new Map<string, number>();
   for (const row of rows) {
     for (const box of row.boxes) {
       heights.set(box.id, top + box.y - row.top);

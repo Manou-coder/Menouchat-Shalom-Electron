@@ -18,7 +18,14 @@ export const FONT_FAMILIES: Record<SlideFont, string> = {
 export const TEXT_LINE_HEIGHT = 1.2;
 
 /** Colours offered beside the free colour picker: the themes' navy, red, gold, and plain ones. */
-export const COLOR_SWATCHES = ['#12306a', '#9b1b1b', '#b8892f', '#2b2219', '#ffffff', '#000000'];
+export const COLOR_SWATCHES = {
+  navy: '#12306a',
+  gold: '#b8892f',
+  burgundy: '#9b1b1b',
+  cream: '#fbf1d6',
+  black: '#000000',
+  white: '#ffffff',
+} as const;
 
 /** Font sizes offered, in design pixels (the slide is 840 high). */
 export const FONT_SIZES = [

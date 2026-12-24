@@ -5,22 +5,18 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
-  AlignVerticalSpaceAround,
   Bold,
-  Copy,
+  Ellipsis,
   Italic,
-  Plus,
-  Redo2,
-  Trash2,
   Underline,
-  Undo2,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 
 import { SLIDE_FONTS, slideFontSchema, strings, type SlideText } from '@menouchat/shared';
 
-import { COLOR_SWATCHES, FONT_SIZES, isBlank, nextFontSize } from './design.ts';
+import { COLOR_SWATCHES, FONT_SIZES, nextFontSize } from './design.ts';
 import { LETTER_STYLE, lettersState, styleLetters, type LetterStyle } from './rich-text.ts';
+import { controlClass, ToolButton } from './ToolButton.tsx';
 
 const labels = strings.admin.editor;
 
@@ -28,295 +24,195 @@ const ALIGN_ICONS = { right: AlignRight, center: AlignCenter, left: AlignLeft } 
 
 const ALIGNS = ['right', 'center', 'left'] as const;
 
-const controlClass =
-  'min-h-11 shrink-0 rounded-xl border border-border bg-surface text-text focus-visible:outline-3 focus-visible:outline-focus disabled:opacity-50';
+const SWATCH_NAMES = ['navy', 'gold', 'burgundy', 'cream', 'black', 'white'] as const;
 
-function ToolButton({
-  label,
-  pressed,
-  disabled,
-  onPress,
-  children,
-}: {
-  label: string;
-  /** For a setting that is on or off; left out for a plain action. */
-  pressed?: boolean;
-  disabled: boolean;
-  onPress: () => void;
-  children: ReactNode;
-}) {
+const panelClass =
+  'flex flex-wrap items-center gap-1.5 rounded-2xl border border-border/70 bg-surface p-2 shadow-sm';
+
+function Swatch({ color }: { color: string }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      disabled={disabled}
-      // The caret stays in the text, so typing goes on after a change of style.
-      onMouseDown={(event) => {
-        event.preventDefault();
-      }}
-      onClick={onPress}
-      className={`${controlClass} grid min-w-11 place-items-center aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent`}
-    >
-      {children}
-    </button>
+    <span
+      className="size-6 rounded-full border border-border shadow-xs"
+      style={{ backgroundColor: color }}
+    />
   );
 }
 
 /**
- * The bar above the picture, always in the same place: it styles the selected words and is
- * greyed out without a text. On a phone it is a single row that scrolls sideways, leaving the
- * height to the picture and the keyboard.
+ * The bar above the picture while a text is edited: it styles the selected words. The colours
+ * and what is used less open under it, as part of the page: a window over it would take the
+ * caret, and a phone's keyboard with it.
  */
-export function TextToolbar({
-  text,
-  editor,
-  onAdd,
-  canAdd,
-  onSpaceEvenly,
-  onDuplicate,
-  onRemove,
-  onUndo,
-  canUndo,
-  onRedo,
-  canRedo,
-}: {
-  /** The text being edited, and its editor. */
-  text: SlideText | undefined;
-  editor: Editor | undefined;
-  onAdd: () => void;
-  canAdd: boolean;
-  /** Left out when there are too few texts one under the other. */
-  onSpaceEvenly: (() => void) | undefined;
-  onDuplicate: (text: SlideText) => void;
-  onRemove: (id: string) => void;
-  onUndo: () => void;
-  canUndo: boolean;
-  onRedo: () => void;
-  canRedo: boolean;
-}) {
-  const disabled = text === undefined || editor === undefined;
-  const latest = useEditorState({
-    editor: editor ?? null,
-    selector: ({ editor: current }) =>
-      current === null
-        ? null
-        : {
-            ...lettersState(current),
-            align: ALIGNS.find((align) => current.isActive({ textAlign: align })),
-          },
+export function TextToolbar({ text, editor }: { text: SlideText; editor: Editor }) {
+  const [open, setOpen] = useState<'color' | 'more'>();
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      ...lettersState(current),
+      align: ALIGNS.find((align) => current.isActive({ textAlign: align })),
+    }),
   });
-  // The hook keeps the last text's state once no text is selected.
-  const state = disabled ? null : latest;
   // Letters without a font, size or colour of their own have their text box's.
-  const font = state?.style.font ?? text?.font;
-  const fontSize = state?.style.fontSize ?? text?.fontSize;
-  const color = state?.style.color ?? text?.color;
+  const font = state.style.font ?? text.font;
+  const fontSize = state.style.fontSize ?? text.fontSize;
+  const color = state.style.color ?? text.color;
 
-  const change = (style: LetterStyle) => {
-    if (editor !== undefined) {
-      styleLetters(editor, (commands) => commands.setMark(LETTER_STYLE, style));
-    }
+  const toggle = (panel: 'color' | 'more') => {
+    setOpen((current) => (current === panel ? undefined : panel));
   };
-  const resize = (direction: 'up' | 'down') => {
-    if (fontSize !== undefined) {
-      change({ fontSize: nextFontSize(fontSize, direction) });
-    }
+  const change = (style: LetterStyle) => {
+    styleLetters(editor, (commands) => commands.setMark(LETTER_STYLE, style));
   };
   // A size saved by an earlier version of the editor may not be among those offered.
-  const sizes = [...new Set([...FONT_SIZES, ...(fontSize === undefined ? [] : [fontSize])])].sort(
-    (a, b) => a - b,
-  );
+  const sizes = [...new Set([...FONT_SIZES, fontSize])].sort((a, b) => a - b);
 
   return (
     <div
       role="toolbar"
       aria-label={labels.toolbar}
-      className="flex items-center gap-2 overflow-x-auto p-1 lg:flex-wrap"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2"
     >
-      <ToolButton label={labels.undo} disabled={!canUndo} onPress={onUndo}>
-        <Undo2 aria-hidden className="size-5" />
-      </ToolButton>
-      <ToolButton label={labels.redo} disabled={!canRedo} onPress={onRedo}>
-        <Redo2 aria-hidden className="size-5" />
-      </ToolButton>
-      <button
-        type="button"
-        disabled={!canAdd}
-        onClick={onAdd}
-        className={`${controlClass} flex items-center gap-2 px-4 font-medium whitespace-nowrap`}
-      >
-        <Plus aria-hidden className="size-5" />
-        {labels.addText}
-      </button>
-      <ToolButton
-        label={labels.spaceEvenly}
-        disabled={onSpaceEvenly === undefined}
-        onPress={() => {
-          onSpaceEvenly?.();
-        }}
-      >
-        <AlignVerticalSpaceAround aria-hidden className="size-5" />
-      </ToolButton>
-      <select
-        aria-label={labels.font}
-        disabled={disabled}
-        value={font ?? ''}
-        onChange={(event) => {
-          const chosen = slideFontSchema.safeParse(event.target.value);
-          if (chosen.success) {
-            change({ font: chosen.data });
-          }
-        }}
-        className={`${controlClass} px-3`}
-      >
-        {disabled && <option value="">{labels.font}</option>}
-        {SLIDE_FONTS.map((offered) => (
-          <option key={offered} value={offered}>
-            {labels.fonts[offered]}
-          </option>
-        ))}
-      </select>
-      <ToolButton
-        label={labels.larger}
-        disabled={disabled}
-        onPress={() => {
-          resize('up');
-        }}
-      >
-        <AArrowUp aria-hidden className="size-5" />
-      </ToolButton>
-      <select
-        aria-label={labels.size}
-        disabled={disabled}
-        value={fontSize ?? ''}
-        onChange={(event) => {
-          change({ fontSize: Number(event.target.value) });
-        }}
-        className={`${controlClass} px-3 tabular-nums`}
-      >
-        {disabled && <option value="">{labels.size}</option>}
-        {sizes.map((size) => (
-          <option key={size} value={size}>
-            {size}
-          </option>
-        ))}
-      </select>
-      <ToolButton
-        label={labels.smaller}
-        disabled={disabled}
-        onPress={() => {
-          resize('down');
-        }}
-      >
-        <AArrowDown aria-hidden className="size-5" />
-      </ToolButton>
-      <ToolButton
-        label={labels.bold}
-        pressed={state?.bold ?? false}
-        disabled={disabled}
-        onPress={() => {
-          if (editor !== undefined) {
+      <div className="flex items-center gap-1.5">
+        <select
+          aria-label={labels.font}
+          value={font}
+          onChange={(event) => {
+            const chosen = slideFontSchema.safeParse(event.target.value);
+            if (chosen.success) {
+              change({ font: chosen.data });
+            }
+          }}
+          className={`${controlClass} min-w-0 flex-1 px-2 sm:flex-none sm:px-3`}
+        >
+          {SLIDE_FONTS.map((offered) => (
+            <option key={offered} value={offered}>
+              {labels.fonts[offered]}
+            </option>
+          ))}
+        </select>
+        <ToolButton
+          label={labels.larger}
+          onPress={() => {
+            change({ fontSize: nextFontSize(fontSize, 'up') });
+          }}
+        >
+          <AArrowUp aria-hidden className="size-5" />
+        </ToolButton>
+        <ToolButton
+          label={labels.smaller}
+          onPress={() => {
+            change({ fontSize: nextFontSize(fontSize, 'down') });
+          }}
+        >
+          <AArrowDown aria-hidden className="size-5" />
+        </ToolButton>
+        <ToolButton
+          label={labels.bold}
+          pressed={state.bold}
+          onPress={() => {
             styleLetters(editor, (commands) => commands.toggleMark('bold'));
-          }
-        }}
-      >
-        <Bold aria-hidden className="size-5" />
-      </ToolButton>
-      <ToolButton
-        label={labels.italic}
-        pressed={state?.italic ?? false}
-        disabled={disabled}
-        onPress={() => {
-          if (editor !== undefined) {
-            styleLetters(editor, (commands) => commands.toggleMark('italic'));
-          }
-        }}
-      >
-        <Italic aria-hidden className="size-5" />
-      </ToolButton>
-      <ToolButton
-        label={labels.underline}
-        pressed={state?.underline ?? false}
-        disabled={disabled}
-        onPress={() => {
-          if (editor !== undefined) {
-            styleLetters(editor, (commands) => commands.toggleMark('underline'));
-          }
-        }}
-      >
-        <Underline aria-hidden className="size-5" />
-      </ToolButton>
-      <div role="group" aria-label={labels.align} className="flex shrink-0 gap-1">
-        {ALIGNS.map((align) => {
-          const Icon = ALIGN_ICONS[align];
-          return (
+          }}
+        >
+          <Bold aria-hidden className="size-5" />
+        </ToolButton>
+        <ToolButton
+          label={labels.color}
+          expanded={open === 'color'}
+          onPress={() => {
+            toggle('color');
+          }}
+        >
+          <Swatch color={color} />
+        </ToolButton>
+        <ToolButton
+          label={labels.more}
+          expanded={open === 'more'}
+          onPress={() => {
+            toggle('more');
+          }}
+        >
+          <Ellipsis aria-hidden className="size-5" />
+        </ToolButton>
+      </div>
+      {open === 'color' && (
+        <div role="group" aria-label={labels.color} className={panelClass}>
+          {SWATCH_NAMES.map((name) => (
             <ToolButton
-              key={align}
-              label={labels.aligns[align]}
-              pressed={state?.align === align}
-              disabled={disabled}
+              key={name}
+              label={labels.colors[name]}
+              pressed={color.toLowerCase() === COLOR_SWATCHES[name]}
               onPress={() => {
-                editor?.commands.setTextAlign(align);
-                editor?.view.focus();
+                change({ color: COLOR_SWATCHES[name] });
               }}
             >
-              <Icon aria-hidden className="size-5" />
+              <Swatch color={COLOR_SWATCHES[name]} />
             </ToolButton>
-          );
-        })}
-      </div>
-      <div role="group" aria-label={labels.color} className="flex shrink-0 items-center gap-1">
-        {COLOR_SWATCHES.map((swatch) => (
+          ))}
+          <label className={`${controlClass} flex cursor-pointer items-center gap-2 px-3`}>
+            {labels.otherColor}
+            <input
+              type="color"
+              value={color}
+              onChange={(event) => {
+                change({ color: event.target.value });
+              }}
+              className="size-7 cursor-pointer"
+            />
+          </label>
+        </div>
+      )}
+      {open === 'more' && (
+        <div role="group" aria-label={labels.more} className={panelClass}>
           <ToolButton
-            key={swatch}
-            label={swatch}
-            pressed={color?.toLowerCase() === swatch}
-            disabled={disabled}
+            label={labels.italic}
+            pressed={state.italic}
             onPress={() => {
-              change({ color: swatch });
+              styleLetters(editor, (commands) => commands.toggleMark('italic'));
             }}
           >
-            <span
-              className="size-6 rounded-full border border-border shadow-xs"
-              style={{ backgroundColor: swatch }}
-            />
+            <Italic aria-hidden className="size-5" />
           </ToolButton>
-        ))}
-        <input
-          type="color"
-          aria-label={labels.color}
-          disabled={disabled}
-          value={color ?? '#000000'}
-          onChange={(event) => {
-            change({ color: event.target.value });
-          }}
-          className={`${controlClass} h-11 w-12 cursor-pointer p-1`}
-        />
-      </div>
-      <ToolButton
-        label={labels.duplicateText}
-        disabled={text === undefined || isBlank(text) || !canAdd}
-        onPress={() => {
-          if (text !== undefined) {
-            onDuplicate(text);
-          }
-        }}
-      >
-        <Copy aria-hidden className="size-5" />
-      </ToolButton>
-      <ToolButton
-        label={labels.removeText}
-        disabled={disabled}
-        onPress={() => {
-          if (text !== undefined) {
-            onRemove(text.id);
-          }
-        }}
-      >
-        <Trash2 aria-hidden className="size-5" />
-      </ToolButton>
+          <ToolButton
+            label={labels.underline}
+            pressed={state.underline}
+            onPress={() => {
+              styleLetters(editor, (commands) => commands.toggleMark('underline'));
+            }}
+          >
+            <Underline aria-hidden className="size-5" />
+          </ToolButton>
+          {ALIGNS.map((align) => {
+            const Icon = ALIGN_ICONS[align];
+            return (
+              <ToolButton
+                key={align}
+                label={labels.aligns[align]}
+                pressed={state.align === align}
+                onPress={() => {
+                  editor.commands.setTextAlign(align);
+                  editor.view.focus();
+                }}
+              >
+                <Icon aria-hidden className="size-5" />
+              </ToolButton>
+            );
+          })}
+          <select
+            aria-label={labels.size}
+            value={fontSize}
+            onChange={(event) => {
+              change({ fontSize: Number(event.target.value) });
+            }}
+            className={`${controlClass} px-2 tabular-nums`}
+          >
+            {sizes.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </div>
   );
 }

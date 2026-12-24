@@ -1,5 +1,5 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import { Move } from 'lucide-react';
+import { Copy, Move, Trash2 } from 'lucide-react';
 import {
   Fragment,
   useEffect,
@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
@@ -32,6 +33,8 @@ import {
 } from './rich-text.ts';
 import { snapMove, type Box, type Guides } from './spacing.ts';
 
+const labels = strings.admin.editor;
+
 type DragKind = 'move' | 'left' | 'right' | Corner;
 
 const CORNERS: Record<Corner, string> = {
@@ -54,23 +57,26 @@ const CLICK_TOLERANCE = 4;
 /** How close to a line a dragged text snaps to it, in page pixels. */
 const SNAP_DISTANCE = 6;
 
-/** The room the move handle takes beyond the frame, in page pixels. */
-const MOVE_HANDLE_ROOM = 56;
+/** Half the width of the buttons under a text, in page pixels. */
+const ACTIONS_HALF_WIDTH = 74;
 
-/** Where the move handle fits in the picture: under the text, else over it, else inside. */
-function moveHandlePlace(top: number, height: number, pictureHeight: number): string {
-  if (top + height + MOVE_HANDLE_ROOM <= pictureHeight) {
+/** The room the buttons under a text take beyond the frame, in page pixels. */
+const ACTIONS_ROOM = 56;
+
+/** Where the buttons fit in the picture: under the text, else over it, else inside. */
+function actionsPlace(top: number, height: number, pictureHeight: number): string {
+  if (top + height + ACTIONS_ROOM <= pictureHeight) {
     return 'top-full mt-2.5';
   }
-  return top >= MOVE_HANDLE_ROOM ? 'bottom-full mb-2.5' : 'bottom-1';
+  return top >= ACTIONS_ROOM ? 'bottom-full mb-2.5' : 'bottom-1';
 }
 
 /**
  * A text of the slide, typed and styled in place. It is laid out in the design's own pixels
  * and scaled down as a whole, so its lines wrap the same on every screen. Once selected, its
  * border moves it, or selects all of it when clicked, the handles on its sides change where
- * lines wrap, and its corners make the letters larger or smaller. The border is thin for a
- * finger: touch screens get a larger handle too.
+ * lines wrap, and its corners make the letters larger or smaller. Buttons under it copy and
+ * remove it, with a larger handle to move it on touch screens: the border is thin for a finger.
  */
 export function TextBox({
   text,
@@ -82,6 +88,8 @@ export function TextBox({
   onSelect,
   onChange,
   onHeight,
+  onDuplicate,
+  onRemove,
 }: {
   text: SlideText;
   /** The height of its lines, in design pixels, as last given to `onHeight`. */
@@ -97,6 +105,9 @@ export function TextBox({
   /** Changes of the same group are undone together. */
   onChange: (change: Partial<SlideText>, group?: StepGroup) => void;
   onHeight: (height: number) => void;
+  /** Left out when there is nothing to copy, or no room for a copy. */
+  onDuplicate: (() => void) | undefined;
+  onRemove: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{
@@ -110,7 +121,7 @@ export function TextBox({
   /** While a corner is dragged: the box it makes, shown by scaling the text as it is. */
   const [stretch, setStretch] = useState<ReturnType<typeof stretchText>>();
   const [guides, setGuides] = useState<Guides>({});
-  /** Kept through a drag, so that the move handle stays under the finger. */
+  /** Set through a drag, so that the move handle stays under the finger. */
   const [heldPlace, setHeldPlace] = useState<string>();
 
   /** The paragraphs the editor holds, to tell when an undo puts others in their place. */
@@ -125,7 +136,7 @@ export function TextBox({
     enableInputRules: false,
     enablePasteRules: false,
     editorProps: {
-      attributes: { 'aria-label': strings.admin.editor.textBox, dir: 'rtl' },
+      attributes: { 'aria-label': labels.textBox, dir: 'rtl' },
       // The browser would scroll the clipped picture to a text near its edge.
       handleScrollToSelection: () => true,
       handleDOMEvents: {
@@ -189,7 +200,7 @@ export function TextBox({
   const shownHeight = height * shown.ratio * scale;
 
   const place =
-    heldPlace ?? moveHandlePlace(text.y * scale, height * scale, SLIDE_DESIGN_SIZE.height * scale);
+    heldPlace ?? actionsPlace(text.y * scale, height * scale, SLIDE_DESIGN_SIZE.height * scale);
 
   function startDrag(event: PointerEvent<HTMLElement>, kind: DragKind) {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -255,6 +266,11 @@ export function TextBox({
     }
   }
 
+  /** For what is pressed around the text while typing in it. */
+  const keepCaret = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+  };
+
   function grip(kind: DragKind, className: string, knob?: ReactNode) {
     return (
       <div
@@ -264,11 +280,8 @@ export function TextBox({
         onPointerMove={followDrag}
         onPointerUp={endDrag}
         onPointerCancel={leaveDrag}
-        // Keeps the caret in the text while its frame is dragged.
-        onMouseDown={(event) => {
-          event.preventDefault();
-        }}
-        className={`absolute touch-none ${className}`}
+        onMouseDown={keepCaret}
+        className={`touch-none ${className}`}
       >
         {knob}
       </div>
@@ -286,7 +299,17 @@ export function TextBox({
   const shortCorner: Corner = sizeOnLeft ? 'bottom-left' : 'bottom-right';
   const corners = isBlank(text) ? [] : isShort ? [shortCorner] : allCorners;
   const hasBothSides = !isShort || corners.length === 0;
-  const handle = 'top-1/2 grid size-8 -translate-y-1/2 cursor-ew-resize place-items-center';
+  // Kept inside the picture, which clips them, when the text is near one of its sides.
+  const pictureWidth = SLIDE_DESIGN_SIZE.width * scale;
+  const actionsCentre =
+    Math.min(
+      Math.max((shown.x + shown.width / 2) * scale, ACTIONS_HALF_WIDTH),
+      pictureWidth - ACTIONS_HALF_WIDTH,
+    ) -
+    shown.x * scale;
+  const actionClass = `grid size-11 place-items-center rounded-full border border-border bg-white text-[#2b2219] shadow-md focus-visible:outline-3 focus-visible:outline-focus disabled:opacity-60 ${heldPlace === undefined ? '' : 'invisible'}`;
+  const handle =
+    'absolute top-1/2 grid size-8 -translate-y-1/2 cursor-ew-resize place-items-center';
 
   return (
     <div
@@ -353,22 +376,53 @@ export function TextBox({
       ))}
       {isSelected && (
         <>
-          {grip('move', '-inset-x-4 -top-4 h-4 cursor-move')}
-          {grip('move', '-inset-x-4 -bottom-4 h-4 cursor-move')}
-          {grip('move', 'inset-y-0 -left-4 w-4 cursor-move')}
-          {grip('move', 'inset-y-0 -right-4 w-4 cursor-move')}
+          {grip('move', 'absolute -inset-x-4 -top-4 h-4 cursor-move')}
+          {grip('move', 'absolute -inset-x-4 -bottom-4 h-4 cursor-move')}
+          {grip('move', 'absolute inset-y-0 -left-4 w-4 cursor-move')}
+          {grip('move', 'absolute inset-y-0 -right-4 w-4 cursor-move')}
           {(hasBothSides || !sizeOnLeft) && grip('left', `${handle} -left-5`, sideKnob)}
           {(hasBothSides || sizeOnLeft) && grip('right', `${handle} -right-5`, sideKnob)}
           {corners.map((corner) => (
             <Fragment key={corner}>
-              {grip(corner, `grid size-8 place-items-center ${CORNERS[corner]}`, cornerKnob)}
+              {grip(
+                corner,
+                `absolute grid size-8 place-items-center ${CORNERS[corner]}`,
+                cornerKnob,
+              )}
             </Fragment>
           ))}
-          {grip(
-            'move',
-            `left-1/2 hidden size-11 -translate-x-1/2 cursor-move place-items-center rounded-full border-2 border-[#b8892f] bg-white text-[#2b2219] shadow-md any-pointer-coarse:grid ${place}`,
-            <Move aria-hidden className="size-5" />,
-          )}
+          <div
+            dir="rtl"
+            className={`pointer-events-none absolute flex -translate-x-1/2 gap-2 *:pointer-events-auto ${place}`}
+            style={{ left: actionsCentre }}
+          >
+            <button
+              type="button"
+              aria-label={labels.duplicateText}
+              title={labels.duplicateText}
+              disabled={onDuplicate === undefined}
+              onMouseDown={keepCaret}
+              onClick={onDuplicate}
+              className={actionClass}
+            >
+              <Copy aria-hidden className="size-5" />
+            </button>
+            {grip(
+              'move',
+              'hidden size-11 cursor-move place-items-center rounded-full border-2 border-[#b8892f] bg-white text-[#2b2219] shadow-md any-pointer-coarse:grid',
+              <Move aria-hidden className="size-5" />,
+            )}
+            <button
+              type="button"
+              aria-label={labels.removeText}
+              title={labels.removeText}
+              onMouseDown={keepCaret}
+              onClick={onRemove}
+              className={actionClass}
+            >
+              <Trash2 aria-hidden className="size-5" />
+            </button>
+          </div>
         </>
       )}
     </div>
