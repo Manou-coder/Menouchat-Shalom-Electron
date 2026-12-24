@@ -3,6 +3,7 @@ import { Move } from 'lucide-react';
 import {
   Fragment,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -17,11 +18,9 @@ import {
   isBlank,
   moveText,
   resizeText,
-  snapMove,
   stretchText,
   TEXT_LINE_HEIGHT,
   type Corner,
-  type Snap,
 } from './design.ts';
 import type { StepGroup } from './history.ts';
 import {
@@ -31,6 +30,7 @@ import {
   slideTextExtensions,
   toEditorContent,
 } from './rich-text.ts';
+import { snapMove, type Box, type Guides } from './spacing.ts';
 
 type DragKind = 'move' | 'left' | 'right' | Corner;
 
@@ -74,16 +74,20 @@ function moveHandlePlace(top: number, height: number, pictureHeight: number): st
  */
 export function TextBox({
   text,
+  height,
   others,
   scale,
   isSelected,
   startTyping,
   onSelect,
   onChange,
+  onHeight,
 }: {
   text: SlideText;
+  /** The height of its lines, in design pixels, as last given to `onHeight`. */
+  height: number;
   /** The slide's other texts, to line this one up with. */
-  others: readonly SlideText[];
+  others: readonly Box[];
   /** Page pixels for one design pixel. */
   scale: number;
   isSelected: boolean;
@@ -92,6 +96,7 @@ export function TextBox({
   onSelect: (editor: Editor) => void;
   /** Changes of the same group are undone together. */
   onChange: (change: Partial<SlideText>, group?: StepGroup) => void;
+  onHeight: (height: number) => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{
@@ -102,10 +107,9 @@ export function TextBox({
     sizes: number[];
     group: StepGroup;
   }>(null);
-  const [height, setHeight] = useState(0);
   /** While a corner is dragged: the box it makes, shown by scaling the text as it is. */
   const [stretch, setStretch] = useState<ReturnType<typeof stretchText>>();
-  const [guides, setGuides] = useState<Snap['guides']>({});
+  const [guides, setGuides] = useState<Guides>({});
   /** Kept through a drag, so that the move handle stays under the finger. */
   const [heldPlace, setHeldPlace] = useState<string>();
 
@@ -166,13 +170,14 @@ export function TextBox({
     }
   }, [editor]);
 
+  const reportHeight = useEffectEvent(onHeight);
   useEffect(() => {
     const body = bodyRef.current;
     if (body === null) {
       return undefined;
     }
     const observer = new ResizeObserver(() => {
-      setHeight(body.offsetHeight);
+      reportHeight(body.offsetHeight);
     });
     observer.observe(body);
     return () => {
@@ -336,6 +341,16 @@ export function TextBox({
           }}
         />
       )}
+      {guides.gaps?.map(({ from, to }) => (
+        <div
+          key={from}
+          aria-hidden
+          className="pointer-events-none absolute left-1/4 w-3 -translate-x-1/2 border-y-2 border-[#e0218a]"
+          style={{ top: (from - shown.y) * scale, height: (to - from) * scale }}
+        >
+          <div className="mx-auto h-full w-0 border-l-2 border-dashed border-[#e0218a]" />
+        </div>
+      ))}
       {isSelected && (
         <>
           {grip('move', '-inset-x-4 -top-4 h-4 cursor-move')}

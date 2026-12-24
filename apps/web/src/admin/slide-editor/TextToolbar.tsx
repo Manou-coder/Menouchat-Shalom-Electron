@@ -5,6 +5,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  AlignVerticalSpaceAround,
   Bold,
   Copy,
   Italic,
@@ -73,6 +74,7 @@ export function TextToolbar({
   editor,
   onAdd,
   canAdd,
+  onSpaceEvenly,
   onDuplicate,
   onRemove,
   onUndo,
@@ -85,6 +87,8 @@ export function TextToolbar({
   editor: Editor | undefined;
   onAdd: () => void;
   canAdd: boolean;
+  /** Left out when there are too few texts one under the other. */
+  onSpaceEvenly: (() => void) | undefined;
   onDuplicate: (text: SlideText) => void;
   onRemove: (id: string) => void;
   onUndo: () => void;
@@ -146,6 +150,15 @@ export function TextToolbar({
         <Plus aria-hidden className="size-5" />
         {labels.addText}
       </button>
+      <ToolButton
+        label={labels.spaceEvenly}
+        disabled={onSpaceEvenly === undefined}
+        onPress={() => {
+          onSpaceEvenly?.();
+        }}
+      >
+        <AlignVerticalSpaceAround aria-hidden className="size-5" />
+      </ToolButton>
       <select
         aria-label={labels.font}
         disabled={disabled}

@@ -40,6 +40,7 @@ import {
 } from './design.ts';
 import { amend, record, redo, startHistory, undo, type StepGroup } from './history.ts';
 import { renderSlide } from './render-slide.ts';
+import { spaceEvenly } from './spacing.ts';
 import { TextBox } from './TextBox.tsx';
 import { TextToolbar } from './TextToolbar.tsx';
 import './slide-editor.css';
@@ -238,6 +239,8 @@ function Editor({
   const [selected, setSelected] = useState<{ id: string; editor: TextEditor }>();
   /** The text just added, which takes the caret as it appears. */
   const [addedId, setAddedId] = useState(template === undefined ? texts[0]?.id : undefined);
+  /** How tall each text's lines are, by id, as its box measures them. */
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const [name, setName] = useState(template?.name ?? startFrom?.name ?? '');
   const [pickingBackground, setPickingBackground] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -253,6 +256,11 @@ function Editor({
   const selectedText = texts.find((text) => text.id === selected?.id);
   const newTextColor =
     background.kind === 'builtin' ? backgroundTextColor(background.id) : '#ffffff';
+
+  const boxes = texts
+    .filter((text) => !isBlank(text))
+    .map((text) => ({ ...text, height: heights[text.id] ?? 0 }));
+  const evenHeights = spaceEvenly(boxes, selected?.id);
 
   function edit(change: (slide: Slide) => Slide, group?: StepGroup) {
     const at = timeOfChange();
@@ -327,6 +335,18 @@ function Editor({
       background: { kind: 'builtin', id },
       texts: slide.texts.map((text) => (text.color === newTextColor ? { ...text, color } : text)),
     }));
+  }
+
+  function spaceTexts(even: ReadonlyMap<string, number>) {
+    if (boxes.every(({ id, y }) => Math.abs((even.get(id) ?? y) - y) < 0.5)) {
+      return;
+    }
+    edit((slide) => ({
+      ...slide,
+      texts: slide.texts.map((text) => ({ ...text, y: even.get(text.id) ?? text.y })),
+    }));
+    // The handles would hide the spaces just evened.
+    setSelected(undefined);
   }
 
   function removeText(id: string) {
@@ -420,6 +440,12 @@ function Editor({
               addText();
             }}
             canAdd={texts.length < MAX_SLIDE_TEXTS}
+            onSpaceEvenly={
+              evenHeights &&
+              (() => {
+                spaceTexts(evenHeights);
+              })
+            }
             onDuplicate={(text) => {
               insert(() => duplicateText(text));
             }}
@@ -456,7 +482,11 @@ function Editor({
                 <TextBox
                   key={text.id}
                   text={text}
-                  others={texts.filter((other) => other.id !== text.id)}
+                  height={heights[text.id] ?? 0}
+                  others={boxes.filter((other) => other.id !== text.id)}
+                  onHeight={(height) => {
+                    setHeights((current) => ({ ...current, [text.id]: height }));
+                  }}
                   scale={scale}
                   isSelected={text.id === selected?.id}
                   startTyping={text.id === addedId}

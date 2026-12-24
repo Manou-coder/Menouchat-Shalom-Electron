@@ -161,6 +161,7 @@ export const strings = {
       align: 'יישור',
       aligns: { right: 'ימין', center: 'מרכז', left: 'שמאל' },
       removeText: 'מחיקת הטקסט',
+      spaceEvenly: 'רווחים שווים בין הטקסטים',
       duplicateText: 'שכפול הטקסט',
       undo: 'ביטול הפעולה האחרונה',
       redo: 'ביצוע מחדש',
