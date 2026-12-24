@@ -4,7 +4,7 @@ import type { LibraryItem } from '@menouchat/shared';
 
 import type { TemplateItem } from './library.ts';
 
-// Konva is heavy and only needed here: the screens and the rest of the admin load without it.
+// The text editor is heavy and only needed here: the screens and the rest of the admin load without it.
 const TemplateEditorDialog = lazy(async () => {
   const module = await import('../slide-editor/SlideEditor.tsx');
   return { default: module.TemplateEditorDialog };

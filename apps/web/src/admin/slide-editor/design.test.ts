@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
-import { SLIDE_DESIGN_SIZE, slideTextSchema, strings } from '@menouchat/shared';
+import { SLIDE_DESIGN_SIZE, slideTextSchema, strings, type SlideText } from '@menouchat/shared';
 
-import { coverCrop, createText, designTitle } from './design.ts';
+import {
+  coverCrop,
+  createText,
+  designTitle,
+  moveText,
+  nextFontSize,
+  resizeText,
+  withoutBlankTexts,
+} from './design.ts';
+
+function written(...lines: string[]): SlideText {
+  return {
+    ...createText([], '#000000'),
+    paragraphs: lines.map((line) => ({
+      align: 'center',
+      runs: line === '' ? [] : [{ text: line, bold: false, italic: false, underline: false }],
+    })),
+  };
+}
 
 describe('slide design helpers', () => {
   it('creates a valid text inside the slide, each with its own id', () => {
@@ -15,11 +33,51 @@ describe('slide design helpers', () => {
   });
 
   it('names a design after its first line of text', () => {
-    const text = createText([], '#000000');
-    expect(designTitle({ texts: [{ ...text, text: '\n  מזל טוב  \nלמשפחה' }] })).toBe('מזל טוב');
-    expect(designTitle({ texts: [{ ...text, text: '   ' }] })).toBe(
-      strings.admin.editor.defaultTitle,
-    );
+    expect(designTitle({ texts: [written('', '  מזל טוב  ', 'למשפחה')] })).toBe('מזל טוב');
+    expect(designTitle({ texts: [written('   ')] })).toBe(strings.admin.editor.defaultTitle);
+  });
+
+  it('creates a text around the point clicked, inside the slide', () => {
+    const middle = createText([], '#12306a', { x: 900, y: 400 });
+    expect(middle.x + middle.width / 2).toBeCloseTo(900);
+    const corner = createText([], '#12306a', { x: 1780, y: 838 });
+    expect(slideTextSchema.parse(corner)).toEqual(corner);
+    expect(corner.x + corner.width).toBeLessThanOrEqual(SLIDE_DESIGN_SIZE.width);
+    expect(corner.y + corner.fontSize).toBeLessThanOrEqual(SLIDE_DESIGN_SIZE.height);
+  });
+
+  it('keeps a moved text partly over the slide', () => {
+    const text = createText([], '#12306a');
+    expect(moveText(text, { x: 10, y: 20 })).toEqual({ ...text, x: 10, y: 20 });
+    const far = moveText(text, { x: 9000, y: 9000 });
+    expect(far.x).toBeLessThan(SLIDE_DESIGN_SIZE.width);
+    expect(far.y).toBeLessThan(SLIDE_DESIGN_SIZE.height);
+    const back = moveText(text, { x: -9000, y: -9000 });
+    expect(back.x + back.width).toBeGreaterThan(0);
+    expect(back.y).toBe(0);
+  });
+
+  it('resizes from either side, the other one staying in place', () => {
+    const text = { ...createText([], '#12306a'), x: 200, width: 600 };
+    expect(resizeText(text, 'right', 100)).toEqual({ ...text, width: 700 });
+    expect(resizeText(text, 'left', 100)).toEqual({ ...text, x: 300, width: 500 });
+    const narrowest = resizeText(text, 'left', 5000);
+    expect(slideTextSchema.parse(narrowest)).toEqual(narrowest);
+    expect(narrowest.x + narrowest.width).toBe(800);
+  });
+
+  it('steps through the sizes offered, from any size', () => {
+    expect(nextFontSize(96, 'up')).toBe(112);
+    expect(nextFontSize(100, 'down')).toBe(96);
+    expect(nextFontSize(300, 'up')).toBe(300);
+    expect(nextFontSize(24, 'down')).toBe(24);
+  });
+
+  it('drops the texts left blank', () => {
+    const greeting = written('שלום');
+    expect(withoutBlankTexts([createText([], '#000000'), greeting, written(' ', '')])).toEqual([
+      greeting,
+    ]);
   });
 
   it('crops a picture to cover the slide, centred', () => {

@@ -5,8 +5,9 @@ import { storedFileNameSchema, timeOfDaySchema } from './common.ts';
 /**
  * 2: the slots show items of a picture library, which keeps what slots no longer show.
  * 3: eight slots, each with a showing schedule (the gabbai's request).
+ * 4: a template's texts are styled word by word, in paragraphs, instead of as a whole.
  */
-export const SLIDES_SCHEMA_VERSION = 3;
+export const SLIDES_SCHEMA_VERSION = 4;
 
 /** Fixed slots, shown in slot order: four in v1, eight since version 3. */
 export const SLIDE_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -27,9 +28,44 @@ export type SlideFont = z.infer<typeof slideFontSchema>;
 export const MAX_SLIDE_TEXTS = 20;
 export const MAX_SLIDE_TEXT_LENGTH = 500;
 
+const fontSizeSchema = z.number().min(12).max(400);
+const colorSchema = z.string().regex(/^#[0-9a-f]{6}$/i);
+
+/** Letters in one style; what is left out comes from their text box. */
+export const slideRunSchema = z.object({
+  text: z.string().min(1),
+  bold: z.boolean(),
+  italic: z.boolean(),
+  underline: z.boolean(),
+  font: slideFontSchema.optional(),
+  fontSize: fontSizeSchema.optional(),
+  color: colorSchema.optional(),
+});
+export type SlideRun = z.infer<typeof slideRunSchema>;
+
+export const slideAlignSchema = z.enum(['right', 'center', 'left']);
+
+/** A paragraph; an empty line has no runs. */
+export const slideParagraphSchema = z.object({
+  align: slideAlignSchema,
+  runs: z.array(slideRunSchema).max(MAX_SLIDE_TEXT_LENGTH),
+});
+export type SlideParagraph = z.infer<typeof slideParagraphSchema>;
+
+/** A text box on the slide. */
 export const slideTextSchema = z.object({
   id: z.string().regex(/^[\w-]{1,40}$/),
-  text: z.string().max(MAX_SLIDE_TEXT_LENGTH),
+  paragraphs: z
+    .array(slideParagraphSchema)
+    .min(1)
+    .max(MAX_SLIDE_TEXT_LENGTH)
+    .refine(
+      (paragraphs) =>
+        paragraphs
+          .flatMap((paragraph) => paragraph.runs)
+          .reduce((length, run) => length + run.text.length, 0) <= MAX_SLIDE_TEXT_LENGTH,
+      { error: 'The text is too long' },
+    ),
   /** Top-left corner of the text box. */
   x: z
     .number()
@@ -44,11 +80,10 @@ export const slideTextSchema = z.object({
     .number()
     .min(40)
     .max(SLIDE_DESIGN_SIZE.width * 2),
-  fontSize: z.number().min(12).max(400),
+  /** The style of the letters that have none of their own. */
+  fontSize: fontSizeSchema,
   font: slideFontSchema,
-  color: z.string().regex(/^#[0-9a-f]{6}$/i),
-  bold: z.boolean(),
-  align: z.enum(['right', 'center', 'left']),
+  color: colorSchema,
 });
 export type SlideText = z.infer<typeof slideTextSchema>;
 

@@ -14,11 +14,35 @@ export const FONT_FAMILIES: Record<SlideFont, string> = {
   'secular-one': 'Secular One',
 };
 
+/** The line height of every text. */
+export const TEXT_LINE_HEIGHT = 1.2;
+
 /** Colours offered beside the free colour picker: the themes' navy, red, gold, and plain ones. */
 export const COLOR_SWATCHES = ['#12306a', '#9b1b1b', '#b8892f', '#2b2219', '#ffffff', '#000000'];
 
 /** Font sizes offered, in design pixels (the slide is 840 high). */
-export const FONT_SIZE_RANGE = { min: 24, max: 300, step: 4 } as const;
+export const FONT_SIZES = [
+  24, 32, 40, 48, 56, 64, 72, 80, 96, 112, 128, 144, 160, 180, 200, 240, 300,
+] as const;
+
+/** The next size offered above or below `size`, which may lie between two of them. */
+export function nextFontSize(size: number, direction: 'up' | 'down'): number {
+  const next =
+    direction === 'up'
+      ? FONT_SIZES.find((offered) => offered > size)
+      : FONT_SIZES.findLast((offered) => offered < size);
+  return next ?? size;
+}
+
+/** The narrowest a text box can be, as the schema has it. */
+const MIN_TEXT_WIDTH = 40;
+
+/** How much of a text box always stays over the slide, so it can be caught again. */
+const MIN_VISIBLE = 80;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
 
 /**
  * Made in the browser, where `crypto.randomUUID` may be missing (a phone on plain http);
@@ -28,29 +52,75 @@ function newTextId(): string {
   return `text-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** A new text, centred and as wide as most of the slide, below the texts already there. */
-export function createText(existing: readonly SlideText[], color: string): SlideText {
+/**
+ * A new, empty text to type into: around `centre` where the user pointed, else centred and as
+ * wide as most of the slide, below the texts already there.
+ */
+export function createText(
+  existing: readonly SlideText[],
+  color: string,
+  centre?: { x: number; y: number },
+): SlideText {
   const fontSize = 96;
-  const width = SLIDE_DESIGN_SIZE.width * 0.8;
+  const width = SLIDE_DESIGN_SIZE.width * (centre === undefined ? 0.8 : 0.4);
   const offset = (existing.length % 5) * fontSize * 1.3;
+  const x = centre === undefined ? (SLIDE_DESIGN_SIZE.width - width) / 2 : centre.x - width / 2;
+  const y =
+    centre === undefined
+      ? SLIDE_DESIGN_SIZE.height * 0.15 + offset
+      : centre.y - (fontSize * TEXT_LINE_HEIGHT) / 2;
   return {
     id: newTextId(),
-    text: strings.admin.editor.newText,
-    x: (SLIDE_DESIGN_SIZE.width - width) / 2,
-    y: Math.min(SLIDE_DESIGN_SIZE.height * 0.15 + offset, SLIDE_DESIGN_SIZE.height - fontSize),
+    x: clamp(x, 0, SLIDE_DESIGN_SIZE.width - width),
+    y: clamp(y, 0, SLIDE_DESIGN_SIZE.height - fontSize * TEXT_LINE_HEIGHT),
     width,
     fontSize,
     font: 'frank-ruhl-libre',
     color,
-    bold: true,
-    align: 'center',
+    paragraphs: [{ align: 'center', runs: [] }],
   };
+}
+
+/** The text moved to a place, kept partly over the slide. */
+export function moveText(text: SlideText, to: { x: number; y: number }): SlideText {
+  return {
+    ...text,
+    x: clamp(to.x, MIN_VISIBLE - text.width, SLIDE_DESIGN_SIZE.width - MIN_VISIBLE),
+    y: clamp(to.y, 0, SLIDE_DESIGN_SIZE.height - MIN_VISIBLE),
+  };
+}
+
+/** The text with one side moved by `by`; the other side stays, and the letters keep their size. */
+export function resizeText(text: SlideText, side: 'left' | 'right', by: number): SlideText {
+  const wanted = side === 'right' ? text.width + by : text.width - by;
+  const width = clamp(wanted, MIN_TEXT_WIDTH, SLIDE_DESIGN_SIZE.width * 2);
+  const resized = { ...text, width };
+  return moveText(resized, {
+    x: side === 'right' ? text.x : text.x + text.width - width,
+    y: text.y,
+  });
+}
+
+/** What is written in a text, one line per paragraph. */
+export function plainText(text: SlideText): string {
+  return text.paragraphs
+    .map((paragraph) => paragraph.runs.map((run) => run.text).join(''))
+    .join('\n');
+}
+
+export function isBlank(text: SlideText): boolean {
+  return plainText(text).trim() === '';
+}
+
+/** Without the texts nobody wrote anything in: they show nothing and could not be found again. */
+export function withoutBlankTexts(texts: readonly SlideText[]): SlideText[] {
+  return texts.filter((text) => !isBlank(text));
 }
 
 /** The name shown beside the slot: the first line of text, else a generic name. */
 export function designTitle(design: SlideDesign): string {
   const line = design.texts
-    .flatMap((text) => text.text.split('\n'))
+    .flatMap((text) => plainText(text).split('\n'))
     .map((value) => value.trim())
     .find((value) => value !== '');
   return (line ?? strings.admin.editor.defaultTitle).slice(0, 200);

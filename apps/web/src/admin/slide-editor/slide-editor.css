@@ -9,3 +9,30 @@
 @import '@fontsource/frank-ruhl-libre/latin-700.css';
 @import '@fontsource/secular-one/hebrew-400.css';
 @import '@fontsource/secular-one/latin-400.css';
+
+.slide-text .ProseMirror {
+  outline: none;
+  caret-color: currentColor;
+  /*
+   * The letters a canvas draws, so that the saved picture has those typed: with ligatures,
+   * which ProseMirror turns off, and without the other digits Frank Ruhl Libre has for
+   * Hebrew pages.
+   */
+  font-variant-ligatures: normal;
+  font-feature-settings: 'locl' 0;
+}
+
+/* As drawn in the saved picture (render-slide.ts). */
+.slide-text u {
+  text-decoration-skip-ink: none;
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.12em;
+}
+
+.slide-text .is-editor-empty:first-child::before {
+  position: absolute;
+  inset-inline: 0;
+  content: attr(data-placeholder);
+  opacity: 0.5;
+  pointer-events: none;
+}

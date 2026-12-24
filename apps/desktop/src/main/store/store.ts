@@ -137,6 +137,37 @@ export const migrateSlidesFrom2: Migration = ({ slots, ...rest }) => ({
   })),
 });
 
+/**
+ * Slides 3 → 4: each line of a template's text becomes a paragraph, bold and aligned as the
+ * whole text was; its font, size and colour stay on the text box.
+ */
+export const migrateSlidesFrom3: Migration = ({ library, ...rest }) => {
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null;
+  const migrateText = (stored: unknown): unknown => {
+    if (!isObject(stored)) {
+      return stored;
+    }
+    const { text, bold, align, ...box } = stored;
+    const lines = typeof text === 'string' ? text.split('\n') : [''];
+    return {
+      ...box,
+      paragraphs: lines.map((line) => ({
+        align,
+        runs: line === '' ? [] : [{ text: line, bold, italic: false, underline: false }],
+      })),
+    };
+  };
+  return {
+    ...rest,
+    library: (Array.isArray(library) ? library : []).map((item: unknown) =>
+      isObject(item) && isObject(item['design']) && Array.isArray(item['design']['texts'])
+        ? { ...item, design: { texts: item['design']['texts'].map(migrateText) } }
+        : item,
+    ),
+  };
+};
+
 /** `dataDirectory` is `userData/data`. */
 export function createStore(dataDirectory: string, logger: StoreLogger): Store {
   return {
@@ -168,7 +199,7 @@ export function createStore(dataDirectory: string, logger: StoreLogger): Store {
         fileName: 'slides.json',
         schema: slidesSchema,
         currentVersion: SLIDES_SCHEMA_VERSION,
-        migrations: { 1: migrateSlidesFrom1, 2: migrateSlidesFrom2 },
+        migrations: { 1: migrateSlidesFrom1, 2: migrateSlidesFrom2, 3: migrateSlidesFrom3 },
         createDefault: createDefaultSlides,
       },
       logger,

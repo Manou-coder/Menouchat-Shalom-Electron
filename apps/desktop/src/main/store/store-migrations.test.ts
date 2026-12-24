@@ -187,3 +187,65 @@ describe('slides 2 → 3', () => {
     });
   });
 });
+
+describe('slides 3 → 4', () => {
+  const id = '00000000-0000-4000-8000-00000000000b';
+  const box = {
+    id: 'title',
+    x: 100,
+    y: 80,
+    width: 1500,
+    fontSize: 120,
+    font: 'frank-ruhl-libre',
+    color: '#9b1b1b',
+  };
+  const item = {
+    kind: 'template',
+    id,
+    name: 'מזל טוב',
+    folder: `library/${id}/1`,
+    image: 'page-1.jpg',
+    background: 'background.png',
+  };
+
+  it('turns the lines of a template into paragraphs that look the same', async () => {
+    await writeFile(
+      join(directory, 'slides.json'),
+      JSON.stringify({
+        schemaVersion: 3,
+        library: [
+          {
+            ...item,
+            design: {
+              texts: [{ ...box, text: 'מזל טוב\n\nלמשפחת כהן', bold: true, align: 'center' }],
+            },
+          },
+        ],
+        slots: [{ slot: 1, itemId: id, enabled: true, schedule: createAlwaysSchedule() }],
+      }),
+    );
+    const store = createStore(directory, { info: vi.fn(), warn: vi.fn() });
+    const run = (text: string) => ({ text, bold: true, italic: false, underline: false });
+    await expect(store.slides.read()).resolves.toEqual({
+      schemaVersion: SLIDES_SCHEMA_VERSION,
+      library: [
+        {
+          ...item,
+          design: {
+            texts: [
+              {
+                ...box,
+                paragraphs: [
+                  { align: 'center', runs: [run('מזל טוב')] },
+                  { align: 'center', runs: [] },
+                  { align: 'center', runs: [run('למשפחת כהן')] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      slots: [{ slot: 1, itemId: id, enabled: true, schedule: createAlwaysSchedule() }],
+    });
+  });
+});
