@@ -55,7 +55,7 @@ function clamp(value: number, min: number, max: number): number {
  * Made in the browser, where `crypto.randomUUID` may be missing (a phone on plain http);
  * it only has to differ from the other texts' ids.
  */
-function newTextId(): string {
+export function newTextId(): string {
   return `text-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 

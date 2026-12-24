@@ -1,4 +1,6 @@
-import { SLIDE_DESIGN_SIZE } from '@menouchat/shared';
+import { SLIDE_DESIGN_SIZE, slideFrameSchema } from '@menouchat/shared';
+
+import { drawFrame } from './frames.ts';
 
 /** Where underlines go, in parts of the font size; the editor's stylesheet says the same. */
 const UNDERLINE = { offset: 0.12, thickness: 0.06 };
@@ -41,7 +43,7 @@ function* pieces(node: Text): Generator<{ text: string; box: DOMRect; leftToRigh
 }
 
 /**
- * The slide as a picture: the background, then the texts of `surface` drawn where the browser
+ * The slide as a picture: the background, then the framed texts of `surface` drawn where the browser
  * laid them out, so that the screens show exactly what was seen while editing.
  */
 export async function renderSlide(
@@ -60,9 +62,20 @@ export async function renderSlide(
 
   const origin = surface.getBoundingClientRect();
   const scale = origin.width / width;
-  const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const parent = node.parentElement;
+    if (node instanceof HTMLCanvasElement && parent !== null) {
+      const frame = slideFrameSchema.safeParse(node.dataset['frame']);
+      if (frame.success) {
+        const box = parent.getBoundingClientRect();
+        context.save();
+        context.translate((box.left - origin.left) / scale, (box.top - origin.top) / scale);
+        drawFrame(context, frame.data, { width: box.width / scale, height: box.height / scale });
+        context.restore();
+      }
+      continue;
+    }
     if (!(node instanceof Text) || parent === null) {
       continue;
     }

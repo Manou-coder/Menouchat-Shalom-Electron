@@ -26,14 +26,14 @@ function shareColumn(a: Pick<Box, 'x' | 'width'>, b: Pick<Box, 'x' | 'width'>): 
   return a.x < b.x + b.width && b.x < a.x + a.width;
 }
 
-interface Row<T> {
+export interface Row<T> {
   top: number;
   bottom: number;
   boxes: T[];
 }
 
 /** The boxes from top to bottom; those side by side make one row. */
-function rowsOf<T extends Box>(boxes: readonly T[]): Row<T>[] {
+export function rowsOf<T extends Box>(boxes: readonly T[]): Row<T>[] {
   const rows: Row<T>[] = [];
   for (const box of [...boxes].sort((a, b) => a.y - b.y)) {
     const bottom = box.y + box.height;

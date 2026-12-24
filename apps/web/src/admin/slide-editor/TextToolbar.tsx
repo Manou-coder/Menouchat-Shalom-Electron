@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 
-import { SLIDE_FONTS, slideFontSchema, strings, type SlideText } from '@menouchat/shared';
+import {
+  SLIDE_FONTS,
+  slideFontSchema,
+  strings,
+  type SlideFrame,
+  type SlideText,
+} from '@menouchat/shared';
 
 import { COLOR_SWATCHES, FONT_SIZES, nextFontSize } from './design.ts';
 import { LETTER_STYLE, lettersState, styleLetters, type LetterStyle } from './rich-text.ts';
@@ -25,6 +31,12 @@ const ALIGN_ICONS = { right: AlignRight, center: AlignCenter, left: AlignLeft } 
 const ALIGNS = ['right', 'center', 'left'] as const;
 
 const SWATCH_NAMES = ['navy', 'gold', 'burgundy', 'cream', 'black', 'white'] as const;
+
+const FRAME_CHOICES = [
+  { name: 'none', frame: undefined, look: 'rounded-md border-dashed border-text-muted' },
+  { name: 'card', frame: 'card', look: 'rounded-md border-[#b8892f] bg-[#fdf6e4]' },
+  { name: 'banner', frame: 'banner', look: 'rounded-full border-[#b8892f] bg-[#143469]' },
+] as const;
 
 const panelClass =
   'flex flex-wrap items-center gap-1.5 rounded-2xl border border-border/70 bg-surface p-2 shadow-sm';
@@ -43,7 +55,15 @@ function Swatch({ color }: { color: string }) {
  * and what is used less open under it, as part of the page: a window over it would take the
  * caret, and a phone's keyboard with it.
  */
-export function TextToolbar({ text, editor }: { text: SlideText; editor: Editor }) {
+export function TextToolbar({
+  text,
+  editor,
+  onFrame,
+}: {
+  text: SlideText;
+  editor: Editor;
+  onFrame: (frame: SlideFrame | undefined) => void;
+}) {
   const [open, setOpen] = useState<'color' | 'more'>();
   const state = useEditorState({
     editor,
@@ -211,6 +231,20 @@ export function TextToolbar({ text, editor }: { text: SlideText; editor: Editor 
               </option>
             ))}
           </select>
+          <div role="group" aria-label={labels.frame} className="flex gap-1.5">
+            {FRAME_CHOICES.map(({ name, frame, look }) => (
+              <ToolButton
+                key={name}
+                label={labels.frames[name]}
+                pressed={text.frame === frame}
+                onPress={() => {
+                  onFrame(frame);
+                }}
+              >
+                <span className={`h-4 w-7 border-2 ${look}`} />
+              </ToolButton>
+            ))}
+          </div>
         </div>
       )}
     </div>
